@@ -7,9 +7,9 @@
 <link rel="icon" href="/static/icon.png">
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}
-  #stage{position:absolute;inset:0;overflow:hidden;perspective:2000px}
-  .slot{position:absolute;inset:0;opacity:0;overflow:hidden;backface-visibility:hidden;will-change:opacity,transform}
-  .slot img,.slot video,.slot canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+  #stage{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;perspective:2000px}
+  .slot{position:absolute;top:0;right:0;bottom:0;left:0;opacity:0;overflow:hidden;backface-visibility:hidden;will-change:opacity,transform}
+  .slot img,.slot video,.slot canvas{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;object-fit:contain;background:#000}
   body.cover .slot img,body.cover .slot video{object-fit:cover}
   /* LED плейърите (Colorlight) рисуват без видеокарта — без 3D слоеве, иначе клиповете не се виждат */
   body.led #stage{perspective:none}
@@ -18,7 +18,7 @@
   body.logo #logo{display:block}
   body.xmas #logo{width:11.5vw;right:1.6vw;top:1.2vw}
   @media (max-width:900px){#logo{width:13vw} body.xmas #logo{width:18vw}}
-  #msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1.4vw;
+  #msg{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;flex-direction:column;
     color:#cfd3d6;font:600 2.2vw/1.3 -apple-system,"Segoe UI",Roboto,sans-serif;text-align:center;background:radial-gradient(ellipse at center,#2a2421 0,#000 70%)}
   #clock{position:absolute;z-index:5;display:none;color:#fff;background:rgba(20,16,13,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
     border-radius:1.2vw;padding:.8vw 1.4vw .9vw;font-family:-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:0 .4vw 1.6vw rgba(0,0,0,.25);border-left:.35vw solid #F37F28}
@@ -27,7 +27,8 @@
   #clock b{display:block;font-size:3.4vw;line-height:1;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
   #clock span{display:block;font-size:1.15vw;font-weight:600;margin-top:.35vw;opacity:.85}
   #msg[hidden]{display:none}
-  #msg img{width:18vw;opacity:.95}
+  #msg img{width:18vw;opacity:.95;margin-bottom:1.4vw}
+  #msg small{margin-top:1vw}
   #msg small{font-size:1.2vw;font-weight:400;opacity:.6}
   #tap{position:absolute;right:2vw;bottom:2vw;color:#fff;background:rgba(0,0,0,.6);padding:.6vw 1.2vw;border-radius:1vw;
     font:500 1.2vw -apple-system,"Segoe UI",Roboto,sans-serif;display:none;z-index:6}
