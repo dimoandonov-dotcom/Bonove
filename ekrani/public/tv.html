@@ -101,10 +101,20 @@
       }
     } catch (e) { if (!list.length) say('Няма връзка', 'Опитвам пак…'); }
   }
+  // средна яркост на текущия кадър (0–255); -1 = браузърът не дава кадъра
+  const probe = document.createElement('canvas'); probe.width = 32; probe.height = 18;
+  function frameBright(v) {
+    try {
+      const c = probe.getContext('2d'); c.drawImage(v, 0, 0, 32, 18);
+      const d = c.getImageData(0, 0, 32, 18).data; let s = 0;
+      for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2];
+      return Math.round(s / (d.length / 4) / 3);
+    } catch (e) { return -1; }
+  }
   function ping() {
     if (PREVIEW) return;
     fetch('/api/play/' + encodeURIComponent(ID) + '/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify((() => { const v = slots[cur] && slots[cur].querySelector('video'); return { current: currentName, pos: v ? v.currentTime : null, ready: v ? v.readyState : null, vw: v ? v.videoWidth : null, vh: v ? v.videoHeight : null }; })()) }).catch(() => {});
+      body: JSON.stringify((() => { const v = slots[cur] && slots[cur].querySelector('video'); return { current: currentName, pos: v ? v.currentTime : null, ready: v ? v.readyState : null, vw: v ? v.videoWidth : null, vh: v ? v.videoHeight : null, bright: v ? frameBright(v) : null, src: v ? v.src.split('/').pop() : '' }; })()) }).catch(() => {});
   }
 
   const RUN = []; // пуснати анимации: { el, a }
@@ -287,6 +297,10 @@
   }
   tick(); setInterval(tick, 5000);
 
+  (function caps() {
+    const t = document.createElement('video');
+    window.__report('caps', 'h264=' + t.canPlayType('video/mp4; codecs="avc1.640029"') + ' vp8=' + t.canPlayType('video/webm; codecs="vp8"') + ' vp9=' + t.canPlayType('video/webm; codecs="vp9"'));
+  })();
   load(); ping();
   setInterval(load, POLL);
   setInterval(ping, 30000);

@@ -168,7 +168,7 @@ app.get('/api/state', auth, (req, res) => {
   const now = Date.now();
   res.json({
     ...db,
-    screens: db.screens.map(s => ({ ...s, online: !!(live[s.id] && now - live[s.id].lastSeen < 90000), lastSeen: live[s.id] && live[s.id].lastSeen, current: live[s.id] && live[s.id].current, pos: live[s.id] && live[s.id].pos, ready: live[s.id] && live[s.id].ready })),
+    screens: db.screens.map(s => ({ ...s, online: !!(live[s.id] && now - live[s.id].lastSeen < 90000), lastSeen: live[s.id] && live[s.id].lastSeen, current: live[s.id] && live[s.id].current, pos: live[s.id] && live[s.id].pos, ready: live[s.id] && live[s.id].ready, bright: live[s.id] && live[s.id].bright, src: live[s.id] && live[s.id].src })),
     disk: diskUsage(), ffmpeg: HAS_FFMPEG, queue: queue.length + (busy ? 1 : 0)
   });
 });
@@ -256,7 +256,7 @@ app.delete('/api/media/:id', auth, (req, res) => {
   if (!m) return res.status(404).json({ error: 'Няма такъв файл' });
   db.media = db.media.filter(x => x.id !== m.id);
   for (const k of Object.keys(db.playlists)) db.playlists[k] = db.playlists[k].filter(i => i.mediaId !== m.id);
-  for (const f of [m.file, m.thumb]) if (f) fs.rm(path.join(MEDIA_DIR, f), { force: true }, () => {});
+  for (const f of [m.file, m.thumb, m.led]) if (f) fs.rm(path.join(MEDIA_DIR, f), { force: true }, () => {});
   save(); res.json({ ok: true });
 });
 
@@ -343,6 +343,29 @@ app.get('/api/screens/:id/shot.jpg', auth, async (req, res) => {
   } catch (e) { res.status(502).end(); }
 });
 
+/* ---------------- WEBM ЗА LED ПЛЕЙЪРИТЕ ----------------
+   Браузърът в Colorlight плейърите не показва хардуерно декодирано H.264 видео
+   (върви, но екранът е черен). VP8 (WebM) се декодира софтуерно и се вижда.
+   Правим го при нужда, на заден план, по едно наведнъж. */
+let ledChain = Promise.resolve();
+const ledJobs = new Set();
+function ensureLed(m) {
+  if (!HAS_FFMPEG || m.type !== 'video' || m.status !== 'ready' || m.led || ledJobs.has(m.id)) return;
+  ledJobs.add(m.id);
+  ledChain = ledChain.then(async () => {
+    const out = m.id + '_led.webm';
+    const started = Date.now();
+    try {
+      await run('ffmpeg', ['-y', '-i', path.join(MEDIA_DIR, m.file),
+        '-vf', "scale='min(960,iw)':-2", '-c:v', 'libvpx', '-b:v', '1800k', '-maxrate', '2500k', '-bufsize', '4000k',
+        '-deadline', 'realtime', '-cpu-used', '8', '-auto-alt-ref', '0', '-g', '75', '-an', path.join(MEDIA_DIR, out)]);
+      if (db.media.includes(m)) { m.led = out; save(); console.log('WebM за LED готов:', m.name, Math.round((Date.now() - started) / 1000) + ' сек'); }
+      else fs.rm(path.join(MEDIA_DIR, out), { force: true }, () => {});
+    } catch (e) { console.error('WebM за LED не стана:', m.name, e.message); }
+    finally { ledJobs.delete(m.id); }
+  });
+}
+
 /* ---------------- ЗА ТЕЛЕВИЗОРА (без парола — само чете) ---------------- */
 function today() { // дата по българско време
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sofia', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -355,12 +378,16 @@ app.get('/api/play/:id', (req, res) => {
     .filter(i => i.on && (!i.from || i.from <= d) && (!i.to || i.to >= d))
     .map(i => ({ i, m: db.media.find(m => m.id === i.mediaId) }))
     .filter(x => x.m && x.m.status === 'ready' && x.m.file)
-    .map(({ i, m }) => ({ id: i.id, type: m.type, url: '/media/' + m.file, seconds: i.seconds, name: m.name, transition: i.transition || '' }));
+    .map(({ i, m }) => {
+      let url = '/media/' + m.file;
+      if (s.colorlightId && m.type === 'video') { ensureLed(m); if (m.led) url = '/media/' + m.led; }
+      return { id: i.id, type: m.type, url, seconds: i.seconds, name: m.name, transition: i.transition || '' };
+    });
   res.set('Cache-Control', 'no-store');
   res.json({ build: BUILD, key: crypto.createHash('md5').update(JSON.stringify([s, items])).digest('hex'), name: s.name, fit: s.fit, sound: s.sound,
     transition: s.transition, tdur: s.tdur, kenburns: s.kenburns, logo: s.logo, clock: s.clock, clockPos: s.clockPos, xmas: !!s.xmas,
     // LED плейърите (Colorlight) не показват видео слоя на уеб страницата — рисуваме кадрите в canvas
-    canvas: !!s.colorlightId || req.query.canvas === '1', items });
+    canvas: req.query.canvas === '1', items });
 });
 // Дневник от плейърите — грешки и версия на браузъра (за диагностика)
 const playLogs = {};
@@ -377,7 +404,7 @@ app.get('/api/screens/:id/log', auth, (req, res) => res.json(playLogs[req.params
 app.post('/api/play/:id/ping', (req, res) => {
   if (req.query.preview) return res.json({ ok: true }); // прегледът в админа не се брои за телевизор
   const b = req.body || {};
-  live[req.params.id] = { lastSeen: Date.now(), current: String(b.current || '').slice(0, 120), pos: typeof b.pos === 'number' ? Math.round(b.pos * 10) / 10 : null, ready: b.ready ?? null, w: b.vw || null, h: b.vh || null };
+  live[req.params.id] = { lastSeen: Date.now(), current: String(b.current || '').slice(0, 120), pos: typeof b.pos === 'number' ? Math.round(b.pos * 10) / 10 : null, bright: typeof b.bright === 'number' ? b.bright : null, src: String(b.src || '').slice(0, 80), ready: b.ready ?? null, w: b.vw || null, h: b.vh || null };
   res.json({ ok: true });
 });
 
