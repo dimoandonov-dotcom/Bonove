@@ -357,6 +357,18 @@ app.get('/api/play/:id', (req, res) => {
   res.json({ key: crypto.createHash('md5').update(JSON.stringify([s, items])).digest('hex'), name: s.name, fit: s.fit, sound: s.sound,
     transition: s.transition, tdur: s.tdur, kenburns: s.kenburns, logo: s.logo, clock: s.clock, clockPos: s.clockPos, items });
 });
+// Дневник от плейърите — грешки и версия на браузъра (за диагностика)
+const playLogs = {};
+app.post('/api/play/:id/log', (req, res) => {
+  const b = req.body || {};
+  const row = { at: new Date().toISOString(), kind: String(b.kind || '').slice(0, 20), msg: String(b.msg || '').slice(0, 500), ua: String(b.ua || '').slice(0, 300), size: (b.w | 0) + 'x' + (b.h | 0) };
+  const l = playLogs[req.params.id] = playLogs[req.params.id] || [];
+  l.push(row); if (l.length > 50) l.shift();
+  console.log('[екран ' + req.params.id + ']', row.kind, row.msg, row.size, row.ua);
+  res.json({ ok: true });
+});
+app.get('/api/screens/:id/log', auth, (req, res) => res.json(playLogs[req.params.id] || []));
+
 app.post('/api/play/:id/ping', (req, res) => {
   if (req.query.preview) return res.json({ ok: true }); // прегледът в админа не се брои за телевизор
   live[req.params.id] = { lastSeen: Date.now(), current: String((req.body && req.body.current) || '').slice(0, 120) };
