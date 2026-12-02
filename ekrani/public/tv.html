@@ -131,6 +131,8 @@
     const i4 = document.createElement('img'); box(10, 130, 130, 80, '4 img от кадър', i4);
     const c5 = document.createElement('canvas'); c5.width = 120; c5.height = 80; box(160, 130, 130, 80, '5 червен canvas', c5);
     c5.getContext('2d').fillStyle = '#0c0'; c5.getContext('2d').fillRect(0, 0, 120, 80);
+    const cnt = document.createElement('div'); cnt.style.cssText = 'position:absolute;left:310px;top:130px;font:bold 48px sans-serif;color:#ff0;background:#00f;padding:4px 10px'; diagEl.appendChild(cnt);
+    const t0 = Date.now(); setInterval(() => { cnt.textContent = Math.round((Date.now() - t0) / 1000) + ' сек'; }, 500);
     let n = 0;
     (function loop() {
       if (!diagEl) return;
