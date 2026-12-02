@@ -440,11 +440,12 @@ function render() {
       <aside class="aside">
         <div class="card">
           <h2 class="sec">Наживо · ${esc(sc.name)}</h2>
-          <div class="monitor"><iframe id="pv" src="${esc(BASE)}/tv/${esc(sc.id)}?preview=1" title="Преглед на екрана" loading="lazy"></iframe></div>
-          <div class="monitor-foot"><span>${sc.online ? `<b style="color:var(--ok)">● Телевизорът е онлайн</b>` : sc.lastSeen ? 'Офлайн от ' + new Date(sc.lastSeen).toLocaleString('bg-BG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Телевизорът още не е свързан'}</span>
+          <div class="monitor"><iframe id="pv" src="${esc(BASE)}/tv/${esc(sc.id)}?preview=1" title="Преглед на екрана" loading="lazy" style="aspect-ratio:${sc.colorlightId ? '3/2' : '16/9'}"></iframe></div>
+          <div class="monitor-foot"><span>${sc.online ? `<b style="color:var(--ok)">● ${sc.colorlightId ? 'Екранът' : 'Телевизорът'} е онлайн</b>${sc.current ? ` · ▶ ${esc(sc.current)}${sc.pos != null ? ' · ' + mmss(sc.pos) : ''}` : ''}` : sc.lastSeen ? 'Офлайн от ' + new Date(sc.lastSeen).toLocaleString('bg-BG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Телевизорът още не е свързан'}</span>
             <a class="btn sm" href="${esc(BASE)}/tv/${esc(sc.id)}" target="_blank" rel="noopener">Цял екран</a></div>
           ${sc.colorlightId ? `<div class="shot">
             <div class="shot-h"><b>Снимка от самия екран</b><span id="shotT">зарежда…</span></div>
+            <div class="files" style="font-size:12px">Видеата от уеб страницата не излизат на снимката (плейърът ги рисува в отделен слой) — дали видеото върви, виж реда „▶“ горе. Снимките, логото и часовникът излизат.</div>
             <div class="shot-img"><img id="shotImg" alt="Последна снимка от LED екрана" hidden><span id="shotMsg">зарежда…</span></div>
             <button class="btn sm" id="shotNew">Направи нова снимка</button>
           </div>` : ''}
