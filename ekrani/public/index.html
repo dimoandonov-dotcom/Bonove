@@ -94,6 +94,12 @@ h2.sec .cnt{font:700 12px var(--f-body);background:var(--sunk);color:var(--muted
 .monitor{background:#0d0b0a;border-radius:14px;padding:8px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
 .monitor iframe{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:8px;background:#000}
 .monitor-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:var(--muted)}
+.shot{margin-top:14px;padding-top:14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.shot-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px}
+.shot-h span{color:var(--muted);font-size:12.5px;text-align:right}
+.shot-img{position:relative;background:#0d0b0a;border-radius:10px;overflow:hidden;min-height:80px;display:grid;place-items:center;color:#a39a91;font-size:13px}
+.shot-img img{display:block;width:100%;height:auto}
+.shot button{align-self:flex-start}
 .url{display:flex;gap:6px;align-items:center;margin-top:12px}
 .url code{flex:1;min-width:0;background:var(--sunk);border-radius:10px;padding:9px 11px;font:600 13px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
@@ -437,12 +443,18 @@ function render() {
           <div class="monitor"><iframe id="pv" src="${esc(BASE)}/tv/${esc(sc.id)}?preview=1" title="Преглед на екрана" loading="lazy"></iframe></div>
           <div class="monitor-foot"><span>${sc.online ? `<b style="color:var(--ok)">● Телевизорът е онлайн</b>` : sc.lastSeen ? 'Офлайн от ' + new Date(sc.lastSeen).toLocaleString('bg-BG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Телевизорът още не е свързан'}</span>
             <a class="btn sm" href="${esc(BASE)}/tv/${esc(sc.id)}" target="_blank" rel="noopener">Цял екран</a></div>
+          ${sc.colorlightId ? `<div class="shot">
+            <div class="shot-h"><b>Снимка от самия екран</b><span id="shotT">зарежда…</span></div>
+            <div class="shot-img"><img id="shotImg" alt="Последна снимка от LED екрана" hidden><span id="shotMsg">зарежда…</span></div>
+            <button class="btn sm" id="shotNew">Направи нова снимка</button>
+          </div>` : ''}
           <div class="url"><code>${esc(BASE.replace(/^https?:\/\//, ''))}/tv/${esc(sc.id)}</code><button class="btn sm" id="copy">Копирай</button></div>
         </div>
 
         <div class="card fields">
           <h2 class="sec" style="margin:0">Настройки на екрана</h2>
           <div class="f"><label for="scName">Име на сектора</label><input type="text" id="scName" value="${esc(sc.name)}"></div>
+          <div class="f"><label for="scCl">LED плейър Colorlight (номер на терминала)</label><input type="text" id="scCl" inputmode="numeric" placeholder="празно — за телевизор" value="${esc(sc.colorlightId || '')}"></div>
           <div><span class="flabel">Картина</span><div class="seg"><button data-fit="contain" aria-pressed="${sc.fit === 'contain'}">Цялата</button><button data-fit="cover" aria-pressed="${sc.fit === 'cover'}">Запълни екрана</button></div></div>
           <div class="tog"><div><b>Звук на видеата</b><span>Само в приложението на телевизора</span></div><button class="sw" data-set="sound" aria-pressed="${!!sc.sound}" aria-label="Звук"></button></div>
           <div class="tog"><div><b>Лого 300 в ъгъла</b><span>Горе вдясно, върху всичко</span></div><button class="sw" data-set="logo" aria-pressed="${!!sc.logo}" aria-label="Лого"></button></div>
@@ -488,6 +500,11 @@ function bind(sc, pl) {
   $('#scName').onchange = e => { patchScreen({ name: e.target.value }); toast('Името е запазено'); };
   $$('[data-fit]').forEach(b => b.onclick = () => patchScreen({ fit: b.dataset.fit }));
   $$('[data-cpos]').forEach(b => b.onclick = () => patchScreen({ clockPos: b.dataset.cpos }));
+  $('#scCl').onchange = e => { patchScreen({ colorlightId: e.target.value.trim() }); toast('Запазено'); };
+  if (sc.colorlightId) {
+    showShot(sc.id);
+    $('#shotNew').onclick = () => loadShot(sc.id, true);
+  }
   $$('[data-set]').forEach(b => b.onclick = () => patchScreen({ [b.dataset.set]: b.getAttribute('aria-pressed') !== 'true' }));
   $$('[data-tr]').forEach(b => b.onclick = () => { patchScreen({ transition: b.dataset.tr }); toast('Преход: ' + trName(b.dataset.tr)); });
   const td = $('#tdur');
@@ -550,6 +567,38 @@ function bind(sc, pl) {
   $$('[data-up]').forEach(b => b.onclick = () => { const id = b.dataset.up; upScreens = upScreens.includes(id) ? upScreens.filter(x => x !== id) : [...upScreens, id]; b.setAttribute('aria-pressed', upScreens.includes(id)); });
   const x = $('#upX'); if (x) x.onclick = () => { files = []; render(); };
   const go = $('#upGo'); if (go) go.onclick = doUpload;
+}
+
+/* ---------- снимка от LED екрана ---------- */
+const shotCache = {}; // screenId → { data, at }
+function showShot(id) {
+  const c = shotCache[id];
+  if (c && c.data) paintShot(c.data); else if (!c || !c.loading) loadShot(id, false);
+  if (c && Date.now() - c.at > 120000 && !c.loading) loadShot(id, false);
+}
+function paintShot(d, msg) {
+  const img = $('#shotImg'), t = $('#shotT'), m = $('#shotMsg');
+  if (!img) return;
+  if (msg) { m.textContent = msg; m.hidden = false; }
+  if (d && d.img) { img.src = d.img; img.hidden = false; if (!msg) m.hidden = true; }
+  if (d) t.textContent = (d.time ? 'снимана ' + new Date(d.time).toLocaleString('bg-BG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'няма снимка') + (d.online ? ' · онлайн' : ' · ОФЛАЙН');
+}
+async function loadShot(id, fresh) {
+  const c = shotCache[id] = shotCache[id] || {};
+  c.loading = true;
+  const btn = $('#shotNew'); if (fresh && btn) { btn.disabled = true; btn.textContent = 'Екранът снима…'; }
+  if (fresh) paintShot(c.data, 'Чакам снимка от екрана… до 25 сек');
+  try {
+    const d = await api('/api/screens/' + encodeURIComponent(id) + '/shot' + (fresh ? '?fresh=1' : ''));
+    c.data = d; c.at = Date.now();
+    if (cur === id) paintShot(d);
+    if (fresh) toast(d.time && Date.now() - new Date(d.time) < 60000 ? 'Нова снимка' : 'Екранът не отговори — показвам последната');
+  } catch (e) {
+    if (e.message !== 'login' && cur === id) paintShot(c.data, e.message);
+  } finally {
+    c.loading = false;
+    const b = $('#shotNew'); if (b) { b.disabled = false; b.textContent = 'Направи нова снимка'; }
+  }
 }
 
 function setFiles(list) {

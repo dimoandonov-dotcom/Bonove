@@ -218,6 +218,7 @@ app.patch('/api/screens/:id', auth, (req, res) => {
   if (typeof b.kenburns === 'boolean') s.kenburns = b.kenburns;
   if (typeof b.logo === 'boolean') s.logo = b.logo;
   if (typeof b.clock === 'boolean') s.clock = b.clock;
+  if (typeof b.colorlightId === 'string' && /^\d{0,12}$/.test(b.colorlightId.trim())) s.colorlightId = b.colorlightId.trim();
   if (['tl', 'bl', 'br'].includes(b.clockPos)) s.clockPos = b.clockPos;
   save(); res.json({ ok: true });
 });
@@ -254,6 +255,89 @@ app.delete('/api/media/:id', auth, (req, res) => {
   for (const k of Object.keys(db.playlists)) db.playlists[k] = db.playlists[k].filter(i => i.mediaId !== m.id);
   for (const f of [m.file, m.thumb]) if (f) fs.rm(path.join(MEDIA_DIR, f), { force: true }, () => {});
   save(); res.json({ ok: true });
+});
+
+/* ---------------- СНИМКА ОТ ВЪНШЕН LED ЕКРАН (Colorlight) ----------------
+   Плейърът Colorlight снима това, което реално показва, и го качва в облака им.
+   Тук влизаме с акаунта (Railway Variables COLORLIGHT_USER / COLORLIGHT_PASS),
+   поръчваме нова снимка и я връщаме на админа. */
+const CL_HOST = (process.env.COLORLIGHT_HOST || 'https://beu.colorlightcloud.com').replace(/\/$/, '');
+const CL_USER = process.env.COLORLIGHT_USER || '';
+const CL_PASS = process.env.COLORLIGHT_PASS || '';
+let clCookie = '';
+const shots = {}; // id на плейъра → { busy, lastAsk }
+
+async function clLogin() {
+  if (!CL_USER || !CL_PASS) throw new Error('Липсват COLORLIGHT_USER / COLORLIGHT_PASS в Railway');
+  const r = await fetch(CL_HOST + '/wp-login.php', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ log: CL_USER, pwd: CL_PASS, lwa: '1', 'login-with-ajax': 'login' }),
+  });
+  const j = await r.json().catch(() => ({}));
+  const sc = (r.headers.getSetCookie ? r.headers.getSetCookie() : [r.headers.get('set-cookie') || '']).join(';');
+  const m = sc.match(/SESSION=([^;]+)/);
+  if (!j.result || !m) throw new Error('Входът в Colorlight не мина');
+  clCookie = 'SESSION=' + m[1];
+}
+async function clFetch(path, opts = {}, retry = true) {
+  if (!clCookie) await clLogin();
+  const r = await fetch(CL_HOST + path, { ...opts, headers: { Accept: 'application/json', ...(opts.headers || {}), Cookie: clCookie } });
+  if ((r.status === 401 || r.status === 403) && retry) { clCookie = ''; return clFetch(path, opts, false); }
+  return r;
+}
+async function clLed(id) {
+  const r = await clFetch('/wp-json/wp/v2/leds/' + id);
+  if (!r.ok) throw new Error('Colorlight върна ' + r.status);
+  return r.json();
+}
+const shotTime = (led) => Number(led && led.post_meta && led.post_meta._led_latest_screenshot_time) || 0;
+
+// Информация за последната снимка; с ?fresh=1 — поръчва нова и чака до ~25 сек
+app.get('/api/screens/:id/shot', auth, async (req, res) => {
+  const s = db.screens.find((x) => x.id === req.params.id);
+  if (!s || !s.colorlightId) return res.status(404).json({ error: 'Този екран не е свързан с LED плейър' });
+  const id = s.colorlightId;
+  const st = shots[id] = shots[id] || { busy: false, lastAsk: 0 };
+  try {
+    let led = await clLed(id);
+    let t = shotTime(led);
+    if (req.query.fresh && !st.busy && Date.now() - st.lastAsk > 10000) {
+      st.busy = true; st.lastAsk = Date.now();
+      try {
+        const r = await clFetch('/wp-json/wp/v2/comments?post=' + id, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ post: Number(id), metadata: { act_url: 'transmission/ftp/config', act_method: 0 }, content: '{}' }),
+        });
+        if (!r.ok) throw new Error('Командата за снимка не мина (' + r.status + ')');
+        for (let i = 0; i < 10; i++) {
+          await new Promise((ok) => setTimeout(ok, 2500));
+          led = await clLed(id);
+          if (shotTime(led) > t) { t = shotTime(led); break; }
+        }
+      } finally { st.busy = false; }
+    }
+    const report = Number(led.post_meta && led.post_meta._led_latest_report_time) || 0;
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      time: t ? new Date(t * 1000).toISOString() : null,
+      online: report ? Date.now() / 1000 - report < 600 : false,
+      reportedAt: report ? new Date(report * 1000).toISOString() : null,
+      img: t ? `/api/screens/${encodeURIComponent(s.id)}/shot.jpg?t=${t}` : null,
+    });
+  } catch (e) {
+    res.status(502).json({ error: String(e.message || e) });
+  }
+});
+app.get('/api/screens/:id/shot.jpg', auth, async (req, res) => {
+  const s = db.screens.find((x) => x.id === req.params.id);
+  if (!s || !s.colorlightId) return res.status(404).end();
+  try {
+    const r = await fetch(`${CL_HOST}/wp-content/uploads/screenshot/${s.colorlightId}_led.jpeg?update=${encodeURIComponent(req.query.t || Date.now())}`);
+    if (!r.ok) return res.status(502).end();
+    res.set('Content-Type', 'image/jpeg');
+    res.set('Cache-Control', 'private, max-age=86400');
+    res.send(Buffer.from(await r.arrayBuffer()));
+  } catch (e) { res.status(502).end(); }
 });
 
 /* ---------------- ЗА ТЕЛЕВИЗОРА (без парола — само чете) ---------------- */
