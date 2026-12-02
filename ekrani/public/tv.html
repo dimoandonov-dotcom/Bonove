@@ -11,6 +11,9 @@
   .slot{position:absolute;inset:0;opacity:0;overflow:hidden;backface-visibility:hidden;will-change:opacity,transform}
   .slot img,.slot video,.slot canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
   body.cover .slot img,body.cover .slot video{object-fit:cover}
+  /* LED плейърите (Colorlight) рисуват без видеокарта — без 3D слоеве, иначе клиповете не се виждат */
+  body.led #stage{perspective:none}
+  body.led .slot{will-change:auto;backface-visibility:visible}
   #logo{position:absolute;right:2.2vw;top:2.2vw;width:8.5vw;opacity:.92;filter:drop-shadow(0 .15vw .5vw rgba(0,0,0,.55)) drop-shadow(0 0 .2vw rgba(0,0,0,.35));z-index:5;display:none}
   body.logo #logo{display:block}
   body.xmas #logo{width:11.5vw;right:1.6vw;top:1.2vw}
@@ -84,6 +87,7 @@
       document.body.classList.toggle('cover', j.fit === 'cover');
       document.body.classList.toggle('logo', !!j.logo);
       document.body.classList.toggle('xmas', !!j.xmas);
+      document.body.classList.toggle('led', !!j.led);
       const lg = j.xmas ? '/static/logo-white-xmas.png' : '/static/logo-white.png';
       const le = document.getElementById('logo'); if (le.getAttribute('src') !== lg) le.setAttribute('src', lg);
       xmasLogo = !!j.xmas;

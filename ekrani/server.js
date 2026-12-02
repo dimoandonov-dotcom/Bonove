@@ -387,7 +387,7 @@ app.get('/api/play/:id', (req, res) => {
   res.json({ build: BUILD, key: crypto.createHash('md5').update(JSON.stringify([s, items])).digest('hex'), name: s.name, fit: s.fit, sound: s.sound,
     transition: s.transition, tdur: s.tdur, kenburns: s.kenburns, logo: s.logo, clock: s.clock, clockPos: s.clockPos, xmas: !!s.xmas,
     // LED плейърите (Colorlight) не показват видео слоя на уеб страницата — рисуваме кадрите в canvas
-    canvas: req.query.canvas === '1', items });
+    canvas: req.query.canvas === '1', led: !!s.colorlightId, items });
 });
 // Дневник от плейърите — грешки и версия на браузъра (за диагностика)
 const playLogs = {};
