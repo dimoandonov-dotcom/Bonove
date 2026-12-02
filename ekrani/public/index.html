@@ -153,7 +153,8 @@ h2.sec .cnt{font:700 12px var(--f-body);background:var(--sunk);color:var(--muted
 .range b{font-size:13px;min-width:44px;text-align:right}
 
 /* качване */
-.drop{position:relative;border:2px dashed color-mix(in srgb,var(--brand) 45%,var(--line));border-radius:var(--r);padding:26px 18px;text-align:center;cursor:pointer;
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0);pointer-events:none}
+.drop{display:block;position:relative;border:2px dashed color-mix(in srgb,var(--brand) 45%,var(--line));border-radius:var(--r);padding:26px 18px;text-align:center;cursor:pointer;
   background:linear-gradient(135deg,var(--brand-soft),transparent 70%);transition:.15s}
 .drop:hover,.drop.over{border-color:var(--brand);transform:translateY(-1px)}
 .drop .ic{width:46px;height:46px;border-radius:14px;background:var(--brand);color:#fff;display:grid;place-items:center;margin:0 auto 10px;font-size:24px;font-weight:700}
@@ -253,6 +254,7 @@ h2.sec .cnt{font:700 12px var(--f-body);background:var(--sunk);color:var(--muted
 </head>
 <body>
 <div id="app"></div>
+<input type="file" id="fi" multiple accept="video/*,image/*" class="vh" aria-label="Избери видео или снимка">
 <div class="modal" id="modal" hidden><div class="box"><h3 id="mT"></h3><p id="mP"></p><input id="mI" type="text" hidden><div class="r"><button class="btn" id="mNo">Откажи</button><button class="btn pri" id="mYes">Да</button></div></div></div>
 <div class="toast" id="toast"></div>
 <script>
@@ -262,7 +264,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const BASE = window.EKRANI_BASE || location.origin;      // в прегледа сочи към истинския сървър
 const MEDIA = window.EKRANI_MEDIA || (f => '/media/' + f);
-let S = null, cur = null, files = [], upScreens = null, uploading = false, tab = 'list', busy = 0;
+let S = null, cur = null, files = [], upScreens = null, uploading = false, tab = 'list', busy = 0, picking = 0;
 try { cur = localStorage.getItem('ekrani_screen'); } catch (e) {}
 
 const TR = [
@@ -388,9 +390,8 @@ function render() {
 
     ${sc ? `<div class="main">
       <div>
-        <div class="drop" id="drop"><div class="ic">+</div><strong>Качи видео или снимка</strong>
-          <div class="hint">Направо от телефона: MP4, MOV, JPG, PNG. Видеата се оправят сами за телевизора.</div></div>
-        <input type="file" id="fi" multiple accept="video/*,image/*" hidden>
+        <label class="drop" id="drop" for="fi"><div class="ic">+</div><strong>Качи видео или снимка</strong>
+          <div class="hint">${picking ? 'Телефонът подготвя файла… при голямо видео това отнема до минута.' : 'Направо от телефона: MP4, MOV, JPG, PNG. Видеата се оправят сами за телевизора.'}</div></label>
         ${files.length ? `<div class="pick card">
           <div class="files"><b style="color:var(--ink)">${files.length} ${files.length === 1 ? 'файл' : 'файла'}</b> · ${mb(files.reduce((a, f) => a + f.size, 0))} · ${esc(files.slice(0, 3).map(f => f.name).join(', '))}${files.length > 3 ? '…' : ''}</div>
           <div><span class="flabel">На кои телевизори да се въртят</span><div class="chips">${S.screens.map(s => `<button class="chip" data-up="${esc(s.id)}" aria-pressed="${upScreens.includes(s.id)}">${esc(s.name)}</button>`).join('')}</div></div>
@@ -540,17 +541,31 @@ function bind(sc, pl) {
   });
 
   // качване
-  const drop = $('#drop'), fi = $('#fi');
-  drop.onclick = () => fi.click();
-  const setFiles = list => { files = list; upScreens = [cur]; render(); };
-  fi.onchange = () => setFiles([...fi.files]);
+  const drop = $('#drop');
+  drop.onclick = () => { picking = Date.now(); };
   drop.ondragover = e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); drop.classList.add('over'); } };
   drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); const l = [...e.dataTransfer.files].filter(f => /^(video|image)\//.test(f.type)); if (l.length) setFiles(l); };
+
   $$('[data-up]').forEach(b => b.onclick = () => { const id = b.dataset.up; upScreens = upScreens.includes(id) ? upScreens.filter(x => x !== id) : [...upScreens, id]; b.setAttribute('aria-pressed', upScreens.includes(id)); });
   const x = $('#upX'); if (x) x.onclick = () => { files = []; render(); };
   const go = $('#upGo'); if (go) go.onclick = doUpload;
 }
+
+function setFiles(list) {
+  picking = 0;
+  if (!list.length) { render(); return; }
+  files = list; upScreens = [cur]; render();
+  const pc = $('.pick'); if (pc) pc.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+(() => {
+  const fi = $('#fi');
+  const take = () => { const l = [...(fi.files || [])]; if (l.length) { setFiles(l); fi.value = ''; } };
+  fi.addEventListener('change', take);
+  fi.addEventListener('input', take);
+  // изборът е отказан — телефонът връща фокуса без файл
+  window.addEventListener('focus', () => setTimeout(() => { if (picking && !(fi.files || []).length && Date.now() - picking > 1500) { picking = 0; render(); } }, 1500));
+})();
 
 function doUpload() {
   const fd = new FormData();
@@ -573,7 +588,7 @@ function doUpload() {
 // опресняване: често, докато нещо се обработва; не пречи, докато пишеш, влачиш или качваш
 let lastRefresh = Date.now();
 setInterval(() => {
-  if (!S || uploading || files.length || busy || !$('#modal').hidden || $('.item.dragging')) return;
+  if (!S || uploading || files.length || busy || (picking && Date.now() - picking < 180000) || !$('#modal').hidden || $('.item.dragging')) return;
   const a = document.activeElement; if (a && /INPUT|SELECT/.test(a.tagName)) return;
   if (S.queue || Date.now() - lastRefresh > 20000) { lastRefresh = Date.now(); refresh(); }
 }, 5000);
