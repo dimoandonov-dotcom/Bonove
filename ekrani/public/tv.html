@@ -9,7 +9,7 @@
   html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}
   #stage{position:absolute;inset:0;overflow:hidden;perspective:2000px}
   .slot{position:absolute;inset:0;opacity:0;overflow:hidden;backface-visibility:hidden;will-change:opacity,transform}
-  .slot img,.slot video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+  .slot img,.slot video,.slot canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
   body.cover .slot img,body.cover .slot video{object-fit:cover}
   #logo{position:absolute;right:2.2vw;top:2.2vw;width:8.5vw;opacity:.92;filter:drop-shadow(0 .15vw .5vw rgba(0,0,0,.55)) drop-shadow(0 0 .2vw rgba(0,0,0,.35));z-index:5;display:none}
   body.logo #logo{display:block}
@@ -75,7 +75,7 @@
 
   async function load() {
     try {
-      const r = await fetch('/api/play/' + encodeURIComponent(ID), { cache: 'no-store' });
+      const r = await fetch('/api/play/' + encodeURIComponent(ID) + (Q.get('canvas') === '1' ? '?canvas=1' : ''), { cache: 'no-store' });
       if (r.status === 404) { say('Няма екран ' + ID, 'Провери номера в админ страницата'); return; }
       const j = await r.json();
       // нова версия на плейъра — презареждаме страницата
@@ -89,7 +89,7 @@
       xmasLogo = !!j.xmas;
       document.body.classList.toggle('clock', !!j.clock);
       document.getElementById('clock').className = j.clockPos || 'bl';
-      cfg = { sound: !!j.sound && !PREVIEW, transition: j.transition || 'fade', tdur: j.tdur || 1, kenburns: j.kenburns !== false };
+      cfg = { sound: !!j.sound && !PREVIEW, transition: j.transition || 'fade', tdur: j.tdur || 1, kenburns: j.kenburns !== false, canvas: !!j.canvas };
       if (j.key !== key) {
         key = j.key;
         if (!list.length) { list = j.items; idx = -1; if (list.length) { say(''); next(); } else say(j.name, 'Няма пуснато съдържание'); }
@@ -205,6 +205,29 @@
       v.muted = !cfg.sound || !unlocked;
       v.src = item.url;
       nextSlot.appendChild(v);
+      if (cfg.canvas) {
+        // видеото се рисува кадър по кадър в canvas — така се вижда и на LED плейърите
+        const c = document.createElement('canvas');
+        const ctx = c.getContext('2d');
+        nextSlot.appendChild(c);
+        const fit = () => { const dpr = 1; c.width = Math.round(innerWidth * dpr); c.height = Math.round(innerHeight * dpr); };
+        fit();
+        let drawn = 0;
+        const draw = () => {
+          if (!nextSlot.contains(c)) return;
+          if (v.readyState >= 2 && v.videoWidth) {
+            const cw = c.width, ch = c.height, vw = v.videoWidth, vh = v.videoHeight;
+            const cover = document.body.classList.contains('cover');
+            const k = cover ? Math.max(cw / vw, ch / vh) : Math.min(cw / vw, ch / vh);
+            const dw = vw * k, dh = vh * k;
+            if (!cover) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch); }
+            try { ctx.drawImage(v, (cw - dw) / 2, (ch - dh) / 2, dw, dh); drawn++; } catch (e) { if (drawn === 0) window.__report('canvas', 'drawImage: ' + e.message); }
+          }
+          requestAnimationFrame(draw);
+        };
+        requestAnimationFrame(draw);
+        v.style.opacity = '0';
+      }
       const guard = setTimeout(() => { window.__report('video', 'не тръгна за 20 сек: ' + item.name + ' state=' + v.readyState + ' err=' + (v.error && v.error.code)); next(); }, 20000); // не тръгва до 20 сек — следващото
       if (list.length === 1) {
         // единствен клип — върти се без прекъсване; нов клип влиза в края на завъртането
