@@ -141,6 +141,8 @@ const authed = req => !APP_PASSWORD || cookie(req, 'ekrani') === sessionToken();
 const auth = (req, res, next) => authed(req) ? next() : res.status(401).json({ error: 'Влез с паролата' });
 
 /* ---------------- ПРИЛОЖЕНИЕ ---------------- */
+// версия на кода — плейърите се презареждат сами, когато се смени (без ново публикуване в Colorlight)
+const BUILD = crypto.createHash('md5').update(fs.readFileSync(path.join(__dirname, 'public', 'tv.html'))).digest('hex').slice(0, 10);
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
@@ -166,7 +168,7 @@ app.get('/api/state', auth, (req, res) => {
   const now = Date.now();
   res.json({
     ...db,
-    screens: db.screens.map(s => ({ ...s, online: !!(live[s.id] && now - live[s.id].lastSeen < 90000), lastSeen: live[s.id] && live[s.id].lastSeen, current: live[s.id] && live[s.id].current })),
+    screens: db.screens.map(s => ({ ...s, online: !!(live[s.id] && now - live[s.id].lastSeen < 90000), lastSeen: live[s.id] && live[s.id].lastSeen, current: live[s.id] && live[s.id].current, pos: live[s.id] && live[s.id].pos, ready: live[s.id] && live[s.id].ready })),
     disk: diskUsage(), ffmpeg: HAS_FFMPEG, queue: queue.length + (busy ? 1 : 0)
   });
 });
@@ -354,7 +356,7 @@ app.get('/api/play/:id', (req, res) => {
     .filter(x => x.m && x.m.status === 'ready' && x.m.file)
     .map(({ i, m }) => ({ id: i.id, type: m.type, url: '/media/' + m.file, seconds: i.seconds, name: m.name, transition: i.transition || '' }));
   res.set('Cache-Control', 'no-store');
-  res.json({ key: crypto.createHash('md5').update(JSON.stringify([s, items])).digest('hex'), name: s.name, fit: s.fit, sound: s.sound,
+  res.json({ build: BUILD, key: crypto.createHash('md5').update(JSON.stringify([s, items])).digest('hex'), name: s.name, fit: s.fit, sound: s.sound,
     transition: s.transition, tdur: s.tdur, kenburns: s.kenburns, logo: s.logo, clock: s.clock, clockPos: s.clockPos, items });
 });
 // Дневник от плейърите — грешки и версия на браузъра (за диагностика)
@@ -371,7 +373,8 @@ app.get('/api/screens/:id/log', auth, (req, res) => res.json(playLogs[req.params
 
 app.post('/api/play/:id/ping', (req, res) => {
   if (req.query.preview) return res.json({ ok: true }); // прегледът в админа не се брои за телевизор
-  live[req.params.id] = { lastSeen: Date.now(), current: String((req.body && req.body.current) || '').slice(0, 120) };
+  const b = req.body || {};
+  live[req.params.id] = { lastSeen: Date.now(), current: String(b.current || '').slice(0, 120), pos: typeof b.pos === 'number' ? Math.round(b.pos * 10) / 10 : null, ready: b.ready ?? null, w: b.vw || null, h: b.vh || null };
   res.json({ ok: true });
 });
 

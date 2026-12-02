@@ -62,7 +62,7 @@
   const msg = document.getElementById('msg');
   let cur = 0, list = [], key = '', pending = null, idx = -1, timer = null;
   let cfg = { sound: false, transition: 'fade', tdur: 1, kenburns: true };
-  let currentName = '', started = Date.now(), first = true;
+  let currentName = '', started = Date.now(), first = true, build = '';
 
   function say(t, sub) {
     msg.hidden = !t; msg.innerHTML = ''; if (!t) return;
@@ -76,6 +76,8 @@
       const r = await fetch('/api/play/' + encodeURIComponent(ID), { cache: 'no-store' });
       if (r.status === 404) { say('Няма екран ' + ID, 'Провери номера в админ страницата'); return; }
       const j = await r.json();
+      // нова версия на плейъра — презареждаме страницата
+      if (j.build) { if (build && j.build !== build) { location.reload(); return; } build = j.build; }
       document.title = j.name || 'Екран';
       document.body.classList.toggle('cover', j.fit === 'cover');
       document.body.classList.toggle('logo', !!j.logo);
@@ -96,7 +98,7 @@
   function ping() {
     if (PREVIEW) return;
     fetch('/api/play/' + encodeURIComponent(ID) + '/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ current: currentName }) }).catch(() => {});
+      body: JSON.stringify((() => { const v = slots[cur] && slots[cur].querySelector('video'); return { current: currentName, pos: v ? v.currentTime : null, ready: v ? v.readyState : null, vw: v ? v.videoWidth : null, vh: v ? v.videoHeight : null }; })()) }).catch(() => {});
   }
 
   const RUN = []; // пуснати анимации: { el, a }
