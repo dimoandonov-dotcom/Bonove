@@ -221,6 +221,7 @@ app.patch('/api/screens/:id', auth, (req, res) => {
   if (typeof b.logo === 'boolean') s.logo = b.logo;
   if (typeof b.clock === 'boolean') s.clock = b.clock;
   if (typeof b.xmas === 'boolean') s.xmas = b.xmas;
+  if (typeof b.diag === 'boolean') s.diag = b.diag;
   if (typeof b.colorlightId === 'string' && /^\d{0,12}$/.test(b.colorlightId.trim())) s.colorlightId = b.colorlightId.trim();
   if (['tl', 'bl', 'br'].includes(b.clockPos)) s.clockPos = b.clockPos;
   save(); res.json({ ok: true });
@@ -387,7 +388,7 @@ app.get('/api/play/:id', (req, res) => {
   res.json({ build: BUILD, key: crypto.createHash('md5').update(JSON.stringify([s, items])).digest('hex'), name: s.name, fit: s.fit, sound: s.sound,
     transition: s.transition, tdur: s.tdur, kenburns: s.kenburns, logo: s.logo, clock: s.clock, clockPos: s.clockPos, xmas: !!s.xmas,
     // LED плейърите (Colorlight) не показват видео слоя на уеб страницата — рисуваме кадрите в canvas
-    canvas: req.query.canvas === '1', led: !!s.colorlightId, items });
+    canvas: req.query.canvas === '1', led: !!s.colorlightId, diag: !!s.diag, items });
 });
 // Дневник от плейърите — грешки и версия на браузъра (за диагностика)
 const playLogs = {};
