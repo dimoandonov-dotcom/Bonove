@@ -67,7 +67,11 @@
       if (j.key !== key) {
         key = j.key;
         if (!list.length) { list = j.items; idx = -1; if (list.length) { say(''); next(); } else say(j.name, 'Няма пуснато съдържание'); }
-        else pending = j.items; // смяната става между два клипа
+        else {
+          pending = j.items; // смяната става между два клипа
+          // една-единствена снимка стои без край — сменяме веднага
+          if (list.length === 1 && list[0].type === 'image') next();
+        }
       }
     } catch (e) { if (!list.length) say('Няма връзка', 'Опитвам пак…'); }
   }
@@ -148,9 +152,12 @@
         if (cfg.kenburns) { // бавно приближаване — снимката „живее“
           const o = ['50% 50%', '30% 40%', '70% 40%', '40% 65%', '60% 60%'][Math.floor(Math.random() * 5)];
           img.style.transformOrigin = o;
-          img.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }], { duration: item.seconds * 1000 + 2000, easing: 'linear', fill: 'both' });
+          img.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }], list.length === 1
+            ? { duration: item.seconds * 1000 + 2000, easing: 'ease-in-out', direction: 'alternate', iterations: Infinity }
+            : { duration: item.seconds * 1000 + 2000, easing: 'linear', fill: 'both' });
         }
-        timer = setTimeout(next, item.seconds * 1000);
+        // единствена снимка — остава на екрана, докато не дойде нещо ново
+        if (list.length > 1) timer = setTimeout(next, item.seconds * 1000);
       };
       img.onerror = () => { timer = setTimeout(next, 1000); };
       img.src = item.url;
@@ -162,8 +169,22 @@
       v.src = item.url;
       nextSlot.appendChild(v);
       const guard = setTimeout(next, 20000); // не тръгва до 20 сек — следващото
-      v.onplaying = () => { clearTimeout(guard); reveal();
-        if (isFinite(v.duration)) { clearTimeout(timer); timer = setTimeout(next, (v.duration + 5) * 1000); } };
+      if (list.length === 1) {
+        // единствен клип — върти се без прекъсване; нов клип влиза в края на завъртането
+        v.loop = true;
+        let lastT = 0, lastMove = Date.now();
+        v.ontimeupdate = () => {
+          if (v.currentTime < lastT - 0.5 && pending) { next(); return; }
+          if (v.currentTime !== lastT) lastMove = Date.now();
+          lastT = v.currentTime;
+        };
+        v.onplaying = () => { clearTimeout(guard); reveal(); };
+        // ако видеото замръзне за 30 сек — пускаме го наново
+        clearInterval(window.__stall); window.__stall = setInterval(() => { if (slots[cur].contains(v) && Date.now() - lastMove > 30000) { clearInterval(window.__stall); next(); } }, 10000);
+      } else {
+        v.onplaying = () => { clearTimeout(guard); reveal();
+          if (isFinite(v.duration)) { clearTimeout(timer); timer = setTimeout(next, (v.duration + 5) * 1000); } };
+      }
       v.onended = () => { clearTimeout(guard); next(); };
       v.onerror = () => { clearTimeout(guard); timer = setTimeout(next, 1000); };
       const p = v.play();
