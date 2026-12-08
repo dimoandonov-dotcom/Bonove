@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
     static final String PREFS = "ekrani";
     private WebView web;
     private final Handler h = new Handler(Looper.getMainLooper());
+    private final Handler uh = new Handler(Looper.getMainLooper()); // за проверката за обновяване
     private long[] backs = new long[3];
     private int backIdx = 0;
 
@@ -43,6 +44,9 @@ public class MainActivity extends Activity {
                 | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
         if (screen(this) == 0) showChooser(); else showPlayer();
+        // проверка за нова версия на приложението — сега и на всеки 6 часа
+        Updater.check(this);
+        uh.postDelayed(new Runnable() { @Override public void run() { Updater.check(MainActivity.this); uh.postDelayed(this, 6 * 3600 * 1000L); } }, 6 * 3600 * 1000L);
     }
 
     // дали приложението е отпред — KeepService проверява след включване

@@ -511,7 +511,21 @@ app.get('/tv', (req, res) => res.redirect('/tv/1'));
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 // приложението за телевизора (Android TV) — сглобява се в GitHub Actions
 const APK_URL = process.env.APK_URL || 'https://github.com/dimoandonov-dotcom/Bonove/releases/latest/download/ekrani-tv.apk';
-app.get(['/app.apk', '/apk', '/app'], (req, res) => res.redirect(302, APK_URL));
+app.get(['/app.apk', '/apk', '/app', '/a'], (req, res) => res.redirect(302, APK_URL));
+// последна версия на приложението за телевизора (за самообновяването му)
+let appVer = { at: 0, version: 0 };
+app.get('/api/app', async (req, res) => {
+  if (Date.now() - appVer.at > 10 * 60e3) {
+    try {
+      const r = await fetch('https://api.github.com/repos/dimoandonov-dotcom/Bonove/releases/latest', { headers: { 'User-Agent': 'ekrani', Accept: 'application/vnd.github+json' } });
+      const j = await r.json();
+      const n = parseInt(String(j.tag_name || '').replace(/\D+/g, ''), 10);
+      if (n) appVer = { at: Date.now(), version: n };
+    } catch (e) {}
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json({ version: appVer.version, url: '/apk' });
+});
 app.get('/health', (req, res) => res.json({ ok: true }));
 
 app.listen(PORT, () => console.log(`Екрани слуша на ${PORT}. Данни: ${DATA_DIR}${APP_PASSWORD ? '' : ' — ВНИМАНИЕ: няма APP_PASSWORD, админът е отворен'}`));
