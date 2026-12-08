@@ -175,27 +175,111 @@ app.get('/api/state', auth, (req, res) => {
 
 /* качване */
 const upload = multer({ dest: TMP_DIR, limits: { fileSize: MAX_UPLOAD_MB * 1024 * 1024, files: 30 } });
+function uploadScreens(list) {
+  return [...new Set((Array.isArray(list) ? list : []).map(id => { const x = db.screens.find(s => s.id === id); return x && x.mirrorOf ? x.mirrorOf : id; }))]
+    .filter(id => db.playlists[id]);
+}
+function mediaType(mime, filename) {
+  const mt = mime || '', ext = path.extname(filename || '').toLowerCase();
+  return mt.startsWith('video/') || ['.mp4', '.mov', '.m4v', '.webm', '.avi', '.mkv'].includes(ext) ? 'video'
+    : mt.startsWith('image/') || ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic'].includes(ext) ? 'image' : null;
+}
+function addMedia(filename, type, filePath, screens) {
+  const m = { id: newId(), name: filename.replace(/\.[^.]+$/, ''), type, original: filename, status: 'processing', createdAt: new Date().toISOString() };
+  db.media.push(m);
+  for (const sid of screens) db.playlists[sid].push({ id: newId(), mediaId: m.id, seconds: 10, from: '', to: '', on: true, transition: '' });
+  enqueue(m.id, filePath);
+  return m;
+}
 app.post('/api/upload', auth, upload.array('files', 30), (req, res) => {
   let screens = [];
   try { screens = JSON.parse(req.body.screens || '[]'); } catch {}
-  screens = [...new Set(screens.map(id => { const x = db.screens.find(s => s.id === id); return x && x.mirrorOf ? x.mirrorOf : id; }))]
-    .filter(id => db.playlists[id]);
+  screens = uploadScreens(screens);
   const added = [];
   for (const f of req.files || []) {
-    const mt = f.mimetype || '';
-    const ext = path.extname(f.originalname).toLowerCase();
-    const type = mt.startsWith('video/') || ['.mp4', '.mov', '.m4v', '.webm', '.avi', '.mkv'].includes(ext) ? 'video'
-      : mt.startsWith('image/') || ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic'].includes(ext) ? 'image' : null;
+    const type = mediaType(f.mimetype, f.originalname);
     if (!type) { fs.rm(f.path, { force: true }, () => {}); continue; }
-    const name = Buffer.from(f.originalname, 'latin1').toString('utf8').replace(/\.[^.]+$/, '');
-    const m = { id: newId(), name, type, original: f.originalname, status: 'processing', createdAt: new Date().toISOString() };
-    db.media.push(m);
-    for (const sid of screens) db.playlists[sid].push({ id: newId(), mediaId: m.id, seconds: 10, from: '', to: '', on: true, transition: '' });
-    added.push(m.id);
-    enqueue(m.id, f.path);
+    added.push(addMedia(Buffer.from(f.originalname, 'latin1').toString('utf8'), type, f.path, screens).id);
   }
   save();
   res.json({ ok: true, added });
+});
+
+/* ---------- КАЧВАНЕ НА ЧАСТИ, КОЕТО ПРОДЪЛЖАВА ----------
+   Голям клип от телефона се праща на части. Сървърът помни докъде е стигнал
+   (на диска — оцелява и рестарт), така че при прекъсване качването продължава
+   от същото място, а не от нулата. Ключът е име + размер + отпечатък на началото
+   на файла — избиране на същия файл отново продължава старото качване. */
+const UP_DIR = path.join(DATA_DIR, 'uploads');
+fs.mkdirSync(UP_DIR, { recursive: true });
+const upMeta = (id) => path.join(UP_DIR, id + '.json');
+const upPart = (id) => path.join(UP_DIR, id + '.part');
+const readUp = (id) => { try { return JSON.parse(fs.readFileSync(upMeta(id), 'utf8')); } catch { return null; } };
+const partSize = (id) => { try { return fs.statSync(upPart(id)).size; } catch { return 0; } };
+// стари недовършени качвания (над 3 дни) — чистим при старт и веднъж на час
+function cleanUploads() {
+  for (const f of fs.readdirSync(UP_DIR)) {
+    const p = path.join(UP_DIR, f);
+    try { if (Date.now() - fs.statSync(p).mtimeMs > 3 * 864e5) fs.rmSync(p, { force: true }); } catch {}
+  }
+}
+cleanUploads(); setInterval(cleanUploads, 3600e3);
+
+app.post('/api/upload/start', auth, (req, res) => {
+  const b = req.body || {};
+  const name = String(b.name || '').slice(0, 200), size = Number(b.size) || 0, key = String(b.key || '').slice(0, 200);
+  const type = mediaType(b.type, name);
+  if (!name || !size || !key) return res.status(400).json({ error: 'Липсват данни за файла' });
+  if (!type) return res.status(400).json({ error: 'Може само видео или снимка' });
+  if (size > MAX_UPLOAD_MB * 1024 * 1024) return res.status(400).json({ error: `Файлът е над ${MAX_UPLOAD_MB} MB` });
+  const id = crypto.createHash('sha1').update(key + '|' + size).digest('hex').slice(0, 24);
+  let u = readUp(id);
+  if (!u) { u = { id, name, size, type, createdAt: new Date().toISOString() }; }
+  u.screens = uploadScreens(b.screens); u.touched = new Date().toISOString();
+  fs.writeFileSync(upMeta(id), JSON.stringify(u));
+  res.json({ id, received: partSize(id), size });
+});
+
+// една част: PUT със сурови байтове, ?offset= трябва да е точно докъдето сме стигнали
+app.put('/api/upload/:id', auth, (req, res) => {
+  const id = String(req.params.id).replace(/[^a-f0-9]/g, '');
+  const u = readUp(id);
+  if (!u) return res.status(404).json({ error: 'Няма такова качване — започни отначало' });
+  const have = partSize(id), offset = Number(req.query.offset);
+  if (offset !== have) { req.resume(); return res.status(409).json({ received: have }); }
+  const max = 32 * 1024 * 1024;
+  let got = 0, tooBig = false;
+  const out = fs.createWriteStream(upPart(id), { flags: 'a' });
+  req.on('data', (c) => { got += c.length; if (got > max || have + got > u.size) { tooBig = true; req.unpipe(out); out.end(); req.destroy(); } });
+  req.pipe(out);
+  const done = () => {
+    if (tooBig) { try { fs.truncateSync(upPart(id), have); } catch {} return res.status(400).json({ error: 'Твърде голяма част' }); }
+    res.json({ received: partSize(id) });
+  };
+  out.on('finish', done);
+  req.on('aborted', () => { out.end(); }); // прекъсната част — пазим каквото е стигнало, клиентът ще попита докъде
+  out.on('error', () => res.status(500).json({ error: 'Записът на диска не стана' }));
+});
+
+app.get('/api/upload/:id', auth, (req, res) => {
+  const id = String(req.params.id).replace(/[^a-f0-9]/g, '');
+  const u = readUp(id);
+  if (!u) return res.status(404).json({ error: 'Няма такова качване' });
+  res.json({ id, received: partSize(id), size: u.size });
+});
+
+app.post('/api/upload/:id/finish', auth, (req, res) => {
+  const id = String(req.params.id).replace(/[^a-f0-9]/g, '');
+  const u = readUp(id);
+  if (!u) return res.status(404).json({ error: 'Няма такова качване' });
+  const have = partSize(id);
+  if (have !== u.size) return res.status(409).json({ received: have, error: 'Файлът още не е качен целият' });
+  const dest = path.join(TMP_DIR, id + '-' + Date.now());
+  fs.renameSync(upPart(id), dest);
+  fs.rmSync(upMeta(id), { force: true });
+  const m = addMedia(u.name, u.type, dest, u.screens || []);
+  save();
+  res.json({ ok: true, added: [m.id] });
 });
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? `Файлът е над ${MAX_UPLOAD_MB} MB` : err.message });

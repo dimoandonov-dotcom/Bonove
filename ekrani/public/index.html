@@ -636,22 +636,76 @@ function setFiles(list) {
   window.addEventListener('focus', () => setTimeout(() => { if (picking && !(fi.files || []).length && Date.now() - picking > 1500) { picking = 0; render(); } }, 1500));
 })();
 
-function doUpload() {
-  const fd = new FormData();
-  fd.append('screens', JSON.stringify(upScreens));
-  files.forEach(f => fd.append('files', f, f.name));
+/* ---------- качване на части, което продължава след прекъсване ---------- */
+const CHUNK = 8 * 1024 * 1024;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function fingerprint(f) {
+  // отпечатък на първия 1 MB — за да познаем същия файл при повторно избиране
+  try {
+    const buf = await f.slice(0, Math.min(f.size, 1024 * 1024)).arrayBuffer();
+    const h = await crypto.subtle.digest('SHA-256', buf);
+    return [...new Uint8Array(h)].slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch (e) { return String(f.lastModified || ''); }
+}
+function putChunk(id, offset, blob, onProg) {
+  return new Promise((ok, bad) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', '/api/upload/' + id + '?offset=' + offset);
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    x.timeout = 120000;
+    x.upload.onprogress = e => onProg(e.loaded);
+    x.onload = () => {
+      let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status === 401) return bad({ login: true });
+      if (x.status === 200 || x.status === 409) return ok(j.received);
+      bad({ msg: j.error || ('Грешка ' + x.status), fatal: x.status === 400 || x.status === 404 });
+    };
+    x.onerror = x.ontimeout = () => bad({ net: true });
+    x.send(blob);
+  });
+}
+async function uploadOne(f, i, n, show) {
+  const key = f.name + '|' + f.size + '|' + await fingerprint(f);
+  const st = await api('/api/upload/start', { method: 'POST', body: JSON.stringify({ name: f.name, size: f.size, type: f.type, key, screens: upScreens }) });
+  let got = st.received, tries = 0;
+  if (got > 0) toast(`Продължавам „${f.name}“ от ${Math.round(got / f.size * 100)}%`);
+  while (got < f.size) {
+    try {
+      const end = Math.min(f.size, got + CHUNK);
+      got = await putChunk(st.id, got, f.slice(got, end), l => show(i, n, f, got + l, ''));
+      tries = 0;
+      show(i, n, f, got, '');
+    } catch (e) {
+      if (e.login) throw e;
+      if (e.fatal) throw new Error(e.msg);
+      tries++;
+      const wait = Math.min(30, 2 ** Math.min(tries, 5));
+      show(i, n, f, got, `Връзката прекъсна — продължавам след ${wait} сек (опит ${tries}). Качените ${mb(got)} се пазят.`);
+      await sleep(wait * 1000);
+      try { const s = await api('/api/upload/' + st.id); got = s.received; } catch (e2) { if (e2.message === 'login') throw { login: true }; }
+    }
+  }
+  await api('/api/upload/' + st.id + '/finish', { method: 'POST', body: '{}' });
+}
+async function doUpload() {
   uploading = true; $('#upGo').disabled = true; $('#upX').disabled = true;
-  const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/api/upload');
-  xhr.upload.onprogress = e => { if (!e.lengthComputable) return; const p = Math.round(e.loaded / e.total * 100);
-    $('#upBar').style.width = p + '%'; $('#upTxt').textContent = `Качване ${p}% · ${mb(e.loaded)} от ${mb(e.total)}. Не затваряй страницата.`; };
-  const fail = t => { uploading = false; $('#upTxt').textContent = t; $('#upGo').disabled = false; $('#upX').disabled = false; };
-  xhr.onload = () => {
-    if (xhr.status === 401) { uploading = false; return renderLogin(); }
-    if (xhr.status >= 300) { let m = 'Качването не мина. Опитай пак.'; try { m = JSON.parse(xhr.responseText).error || m; } catch (e) {} return fail(m); }
-    uploading = false; files = []; tab = 'list'; toast('Качено. Видеата тръгват след обработката.'); refresh(); };
-  xhr.onerror = () => fail('Връзката прекъсна. Опитай пак.');
-  xhr.send(fd);
+  try { await navigator.wakeLock.request('screen'); } catch (e) {} // телефонът да не заспи по време на качването
+  const show = (i, n, f, done, note) => {
+    const p = Math.round(done / f.size * 100);
+    const bar = $('#upBar'), txt = $('#upTxt'); if (!bar || !txt) return;
+    bar.style.width = p + '%';
+    txt.textContent = note || `${n > 1 ? `Файл ${i + 1} от ${n} · ` : ''}Качване ${p}% · ${mb(done)} от ${mb(f.size)}. Ако прекъсне, продължава само.`;
+  };
+  const list = files.slice();
+  try {
+    for (let i = 0; i < list.length; i++) await uploadOne(list[i], i, list.length, show);
+    uploading = false; files = []; tab = 'list'; toast('Качено. Видеата тръгват след обработката.'); refresh();
+  } catch (e) {
+    uploading = false;
+    if (e && e.login) return renderLogin();
+    const t = $('#upTxt'); if (t) t.textContent = (e && e.message ? e.message : 'Качването спря') + '. Натисни „Качи“ пак — ще продължи от мястото, където спря.';
+    const g = $('#upGo'); if (g) g.disabled = false; const x = $('#upX'); if (x) x.disabled = false;
+  }
 }
 
 // опресняване: често, докато нещо се обработва; не пречи, докато пишеш, влачиш или качваш
