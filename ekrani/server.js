@@ -475,13 +475,15 @@ app.get('/api/play/:id', (req, res) => {
     .map(({ i, m }) => {
       let url = '/media/' + m.file;
       if (s.colorlightId && m.type === 'video') { ensureLed(m); if (m.led) url = '/media/' + m.led; }
-      return { id: i.id, type: m.type, url, seconds: i.seconds, name: m.name, transition: i.transition || '' };
+      return { id: i.id, type: m.type, url, seconds: i.seconds, name: m.name, transition: i.transition || '', dur: m.type === 'video' ? (m.duration || 0) : i.seconds };
     });
   res.set('Cache-Control', 'no-store');
   res.json({ now: Date.now(), build: BUILD, key: crypto.createHash('md5').update(JSON.stringify([s, src, items])).digest('hex'), name: s.name, fit: src.fit, sound: src.sound,
     transition: src.transition, tdur: src.tdur, kenburns: src.kenburns, logo: src.logo, clock: src.clock, clockPos: src.clockPos, xmas: !!src.xmas,
     // LED плейърите (Colorlight) не показват видео слоя на уеб страницата — рисуваме кадрите в canvas
-    canvas: req.query.canvas === '1', led: !!s.colorlightId, diag: !!s.diag, items });
+    canvas: req.query.canvas === '1', led: !!s.colorlightId, diag: !!s.diag,
+    // екрани, които показват едно и също, вървят синхронно по часа на сървъра
+    sync: !!(s.mirrorOf || db.screens.some(x => x.mirrorOf === s.id)), items });
 });
 // Дневник от плейърите — грешки и версия на браузъра (за диагностика)
 const playLogs = {};

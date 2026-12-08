@@ -68,7 +68,7 @@
   const msg = document.getElementById('msg');
   let cur = 0, list = [], key = '', pending = null, idx = -1, timer = null;
   let cfg = { sound: false, transition: 'fade', tdur: 1, kenburns: true };
-  let currentName = '', started = Date.now(), first = true, build = '', xmasLogo = true, skew = 0; // skew: разлика между часовника на телевизора и сървъра
+  let currentName = '', started = Date.now(), first = true, build = '', xmasLogo = true, reloadSoon = false, skew = 0; // skew: разлика между часовника на телевизора и сървъра
 
   function say(t, sub) {
     msg.hidden = !t; msg.innerHTML = ''; if (!t) return;
@@ -87,7 +87,12 @@
       // клиповете се свалят в паметта на телевизора (и се довършват, ако е прекъснало)
       if (j.items && j.items.some(i => !local[i.url])) stash(j.items);
       // нова версия на плейъра — презареждаме страницата
-      if (j.build) { if (build && j.build !== build) { location.reload(); return; } build = j.build; }
+      if (j.build) {
+        if (build && j.build !== build) {
+          if (!list.length || (list.length === 1 && list[0].type === 'image')) { location.reload(); return; }
+          reloadSoon = true; // презарежда се в края на текущия клип
+        } else build = j.build;
+      }
       document.title = j.name || 'Екран';
       document.body.classList.toggle('cover', j.fit === 'cover');
       document.body.classList.toggle('logo', !!j.logo);
@@ -99,12 +104,13 @@
       xmasLogo = !!j.xmas;
       document.body.classList.toggle('clock', !!j.clock);
       document.getElementById('clock').className = j.clockPos || 'bl';
-      cfg = { sound: !!j.sound && !PREVIEW, transition: j.transition || 'fade', tdur: j.tdur || 1, kenburns: j.kenburns !== false, canvas: !!j.canvas };
+      cfg = { sound: !!j.sound && !PREVIEW, transition: j.transition || 'fade', tdur: j.tdur || 1, kenburns: j.kenburns !== false, canvas: !!j.canvas, sync: !!j.sync };
       if (j.key !== key) {
         key = j.key;
         if (!list.length) { list = j.items; idx = -1; if (list.length) { say(''); next(); } else say(j.name, 'Няма пуснато съдържание'); }
         else {
           pending = j.items; // смяната става между два клипа
+          if (cfg.sync) { next(); return; } // синхронните екрани сменят веднага — заедно
           // една-единствена снимка стои без край — сменяме веднага
           if (list.length === 1 && list[0].type === 'image') next();
         }
@@ -213,8 +219,9 @@
       if (!list.length) { slots.forEach(clearSlot); say(document.title, 'Няма пуснато съдържание'); return; }
       say('');
     }
-    if (Date.now() - started > 12 * 3600e3) { location.reload(); return; } // чиста памет веднъж на 12 ч
+    if (reloadSoon || Date.now() - started > 12 * 3600e3) { location.reload(); return; } // нова версия / чиста памет веднъж на 12 ч
     if (!list.length) return;
+    if (syncOn()) { const p = syncPos(); idx = p.k; show(list[idx], p.off); return; }
     idx = (idx + 1) % list.length;
     show(list[idx]);
   }
@@ -253,7 +260,29 @@
     return ms;
   }
 
-  function show(item) {
+  /* ---------- синхронно пускане ----------
+     Екраните с едно и също съдържание изчисляват кой клип и коя секунда да
+     показват от часа на сървъра — така два телевизора показват един и същи кадър. */
+  const EPOCH = Date.UTC(2026, 0, 1);
+  function syncOn() { return cfg.sync && list.length > 0 && list.every(i => i.dur > 0); }
+  function syncPos() {
+    const total = list.reduce((a, i) => a + i.dur, 0);
+    let t = ((Date.now() + skew - EPOCH) / 1000) % total;
+    for (let k = 0; k < list.length; k++) { if (t < list[k].dur) return { k, off: t }; t -= list[k].dur; }
+    return { k: 0, off: 0 };
+  }
+  setInterval(() => {
+    if (!syncOn()) return;
+    const p = syncPos();
+    const v = slots[cur] && slots[cur].querySelector('video');
+    if (p.k !== idx) { if (list.length > 1) next(); return; }
+    if (!v || v.paused || v.readyState < 2) return;
+    const diff = v.currentTime - p.off;
+    if (Math.abs(diff) > 0.4 && p.off < (v.duration || 1e9) - 1) v.currentTime = p.off; // изостанал — донагласяме
+  }, 4000);
+
+  function show(item, off) {
+    off = off || 0;
     const nextSlot = slots[1 - cur], oldSlot = slots[cur];
     clearSlot(nextSlot);
     currentName = item.name; ping();
@@ -276,7 +305,7 @@
             : { duration: item.seconds * 1000 + 2000, easing: 'linear', fill: 'both' });
         }
         // единствена снимка — остава на екрана, докато не дойде нещо ново
-        if (list.length > 1) timer = setTimeout(next, item.seconds * 1000);
+        if (list.length > 1) timer = setTimeout(next, Math.max(0.5, item.seconds - off) * 1000);
       };
       img.onerror = () => { timer = setTimeout(next, 1000); };
       img.src = localSrc(item.url);
@@ -310,24 +339,31 @@
         requestAnimationFrame(draw);
         v.style.opacity = '0';
       }
+      if (syncOn() && off > 0.3) {
+        v.addEventListener('loadedmetadata', () => { const p = syncPos(); const t = p.k === idx ? p.off : off; if (t < v.duration - 0.5) v.currentTime = t; }, { once: true });
+      }
       const guard = setTimeout(() => { window.__report('video', 'не тръгна за 45 сек: ' + item.name + ' state=' + v.readyState + ' err=' + (v.error && v.error.code)); next(); }, 45000); // не тръгва до 45 сек — следващото (голям клип по бавна мрежа)
       if (list.length === 1) {
         // единствен клип — върти се без прекъсване; нов клип влиза в края на завъртането
         v.loop = true;
         let lastT = 0, lastMove = Date.now();
         v.ontimeupdate = () => {
-          if (v.currentTime < lastT - 0.5 && pending) { next(); return; }
+          if (v.currentTime < lastT - 0.5 && (pending || reloadSoon)) { next(); return; }
           if (v.currentTime !== lastT) lastMove = Date.now();
           lastT = v.currentTime;
         };
         v.onplaying = () => { clearTimeout(guard); reveal(); };
         // ако видеото замръзне за 30 сек — пускаме го наново
         clearInterval(window.__stall); window.__stall = setInterval(() => { if (slots[cur].contains(v) && Date.now() - lastMove > 30000) { clearInterval(window.__stall); next(); } }, 10000);
+      } else if (syncOn()) {
+        // синхронно: краят се определя от часовника, не от видеото
+        v.onplaying = () => { clearTimeout(guard); reveal(); };
+        clearTimeout(timer); timer = setTimeout(next, Math.max(0.5, item.dur - off) * 1000);
       } else {
         v.onplaying = () => { clearTimeout(guard); reveal();
           if (isFinite(v.duration)) { clearTimeout(timer); timer = setTimeout(next, (v.duration + 5) * 1000); } };
       }
-      v.onended = () => { clearTimeout(guard); next(); };
+      v.onended = () => { clearTimeout(guard); if (!syncOn() || list.length === 1) next(); };
       v.onerror = () => { clearTimeout(guard); timer = setTimeout(next, 1000); };
       const p = v.play();
       if (p && p.catch) p.catch((e) => { window.__report('play', 'play() отказан: ' + (e && e.name)); v.muted = true; const p2 = v.play(); if (p2 && p2.catch) p2.catch((e2) => window.__report('play', 'и без звук отказан: ' + (e2 && e2.name))); if (cfg.sound) showTap(); });
