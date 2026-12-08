@@ -26,6 +26,16 @@ public class KeepService extends Service {
         } catch (Exception ignored) { }
     }
 
+    /* След включване началният екран на Google TV често излиза отгоре.
+       Опитваме да върнем Екрани отпред няколко пъти през първите 2 минути —
+       спираме, щом приложението остане отпред. После не пречим, ако някой
+       нарочно отвори друго приложение. */
+    static final long[] RETRY_MS = { 4000, 12000, 25000, 45000, 90000 };
+    static void wakeUp(Context c) {
+        Handler h = new Handler(Looper.getMainLooper());
+        for (long d : RETRY_MS) h.postDelayed(() -> { if (!MainActivity.inFront) launch(c); }, d);
+    }
+
     static void launch(Context c) {
         try {
             Intent a = new Intent(c, MainActivity.class);
@@ -53,7 +63,7 @@ public class KeepService extends Service {
             @Override public void onReceive(Context c, Intent i) {
                 if (MainActivity.screen(c) == 0) return;
                 // малко изчакване — телевизорът първо показва началния си екран
-                new Handler(Looper.getMainLooper()).postDelayed(() -> launch(c), 4000);
+                wakeUp(c);
             }
         };
         IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);

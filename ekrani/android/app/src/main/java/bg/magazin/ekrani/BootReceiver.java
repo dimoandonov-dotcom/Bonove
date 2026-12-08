@@ -10,5 +10,6 @@ public class BootReceiver extends BroadcastReceiver {
         if (MainActivity.screen(c) == 0) return;
         KeepService.start(c);
         KeepService.launch(c);
+        KeepService.wakeUp(c);
     }
 }

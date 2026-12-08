@@ -45,8 +45,14 @@ public class MainActivity extends Activity {
         if (screen(this) == 0) showChooser(); else showPlayer();
     }
 
+    // дали приложението е отпред — KeepService проверява след включване
+    static volatile boolean inFront = false;
+
+    @Override protected void onPause() { inFront = false; super.onPause(); }
+
     @Override protected void onResume() {
         super.onResume();
+        inFront = true;
         hideBars();
         if (screen(this) != 0) KeepService.start(this);
     }
