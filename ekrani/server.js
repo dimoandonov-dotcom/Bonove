@@ -394,7 +394,7 @@ app.get('/api/play/:id', (req, res) => {
       return { id: i.id, type: m.type, url, seconds: i.seconds, name: m.name, transition: i.transition || '' };
     });
   res.set('Cache-Control', 'no-store');
-  res.json({ build: BUILD, key: crypto.createHash('md5').update(JSON.stringify([s, src, items])).digest('hex'), name: s.name, fit: src.fit, sound: src.sound,
+  res.json({ now: Date.now(), build: BUILD, key: crypto.createHash('md5').update(JSON.stringify([s, src, items])).digest('hex'), name: s.name, fit: src.fit, sound: src.sound,
     transition: src.transition, tdur: src.tdur, kenburns: src.kenburns, logo: src.logo, clock: src.clock, clockPos: src.clockPos, xmas: !!src.xmas,
     // LED плейърите (Colorlight) не показват видео слоя на уеб страницата — рисуваме кадрите в canvas
     canvas: req.query.canvas === '1', led: !!s.colorlightId, diag: !!s.diag, items });

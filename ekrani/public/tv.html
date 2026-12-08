@@ -68,7 +68,7 @@
   const msg = document.getElementById('msg');
   let cur = 0, list = [], key = '', pending = null, idx = -1, timer = null;
   let cfg = { sound: false, transition: 'fade', tdur: 1, kenburns: true };
-  let currentName = '', started = Date.now(), first = true, build = '', xmasLogo = true;
+  let currentName = '', started = Date.now(), first = true, build = '', xmasLogo = true, skew = 0; // skew: разлика между часовника на телевизора и сървъра
 
   function say(t, sub) {
     msg.hidden = !t; msg.innerHTML = ''; if (!t) return;
@@ -82,6 +82,8 @@
       const r = await fetch('/api/play/' + encodeURIComponent(ID) + (Q.get('canvas') === '1' ? '?canvas=1' : ''), { cache: 'no-store' });
       if (r.status === 404) { say('Няма екран ' + ID, 'Провери номера в админ страницата'); return; }
       const j = await r.json();
+      // часовникът се сверява със сървъра — часът на телевизора често е сгрешен
+      if (typeof j.now === 'number') skew = j.now - Date.now();
       // нова версия на плейъра — презареждаме страницата
       if (j.build) { if (build && j.build !== build) { location.reload(); return; } build = j.build; }
       document.title = j.name || 'Екран';
@@ -326,7 +328,7 @@
   }
   const p2 = (n) => (n < 10 ? '0' : '') + n;
   function tick() {
-    const d = sofia(new Date());
+    const d = sofia(new Date(Date.now() + skew));
     document.getElementById('ckT').textContent = p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes());
     document.getElementById('ckD').textContent = DNI[d.getUTCDay()] + ', ' + d.getUTCDate() + ' ' + MES[d.getUTCMonth()];
   }
