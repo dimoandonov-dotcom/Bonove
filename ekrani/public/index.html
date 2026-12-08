@@ -354,9 +354,11 @@ function status(i, m) {
   if (i.to) return `<span class="badge ok">Върти се до ${bgDate(i.to)}</span>`;
   return '<span class="badge ok">Върти се</span>';
 }
+const srcOf = s => (s && s.mirrorOf && S.screens.find(x => x.id === s.mirrorOf)) || s;
+const plOf = s => S.playlists[srcOf(s).id] || [];
 const usedOn = id => S.screens.filter(s => (S.playlists[s.id] || []).some(i => i.mediaId === id)).map(s => s.name);
 function screenThumb(s) {
-  const pl = S.playlists[s.id] || [];
+  const pl = plOf(s);
   let m = s.current && S.media.find(x => x.name === s.current && x.status === 'ready');
   if (!m) { const a = pl.find(isActive); m = a && media(a.mediaId); }
   return thumbUrl(m);
@@ -367,6 +369,7 @@ function render() {
   if (!S) return;
   const sc = S.screens.find(s => s.id === cur);
   const pl = sc ? (S.playlists[sc.id] || []) : [];
+  const mir = sc && sc.mirrorOf ? srcOf(sc) : null; // този екран показва същото като друг
   const act = pl.filter(isActive);
   const loop = act.reduce((a, i) => a + itemLen(i), 0);
   const total = (S.disk.used || 0) + (S.disk.free || 0);
@@ -384,12 +387,12 @@ function render() {
 
   <main class="wrap">
     <h2 class="sec">Телевизорите <span class="cnt">${S.screens.filter(s => s.online).length} от ${S.screens.length} онлайн</span></h2>
-    <section class="tvs">${S.screens.map(s => { const u = screenThumb(s), n = (S.playlists[s.id] || []).filter(isActive).length; return `
+    <section class="tvs">${S.screens.map(s => { const u = screenThumb(s), n = plOf(s).filter(isActive).length; return `
       <button class="tv" data-tab="${esc(s.id)}" aria-pressed="${s.id === cur}">
         <div class="scr">${u ? `<img class="th" src="${esc(u)}" alt="">` : `<img class="ph" src="/static/logo-white.png" alt="">`}
           <span class="live ${s.online ? 'on' : ''}"><i></i>${s.online ? 'Наживо' : 'Офлайн'}</span>
           ${s.online && s.current ? `<span class="now">▶ ${esc(s.current)}</span>` : ''}</div>
-        <div class="cap"><b>${esc(s.name)}</b><span class="num">${n} ${n === 1 ? 'клип' : 'клипа'}</span></div>
+        <div class="cap"><b>${esc(s.name)}</b><span class="num">${s.mirrorOf ? '= ' + esc(srcOf(s).name) : n + ' ' + (n === 1 ? 'клип' : 'клипа')}</span></div>
       </button>`; }).join('')}
       <button class="tv add" id="addScr">+ Добави телевизор</button>
     </section>
@@ -400,14 +403,15 @@ function render() {
           <div class="hint">${picking ? 'Телефонът подготвя файла… при голямо видео това отнема до минута.' : 'Направо от телефона: MP4, MOV, JPG, PNG. Видеата се оправят сами за телевизора.'}</div></label>
         ${files.length ? `<div class="pick card">
           <div class="files"><b style="color:var(--ink)">${files.length} ${files.length === 1 ? 'файл' : 'файла'}</b> · ${mb(files.reduce((a, f) => a + f.size, 0))} · ${esc(files.slice(0, 3).map(f => f.name).join(', '))}${files.length > 3 ? '…' : ''}</div>
-          <div><span class="flabel">На кои телевизори да се въртят</span><div class="chips">${S.screens.map(s => `<button class="chip" data-up="${esc(s.id)}" aria-pressed="${upScreens.includes(s.id)}">${esc(s.name)}</button>`).join('')}</div></div>
+          <div><span class="flabel">На кои телевизори да се въртят</span><div class="chips">${S.screens.filter(s => !s.mirrorOf).map(s => `<button class="chip" data-up="${esc(s.id)}" aria-pressed="${upScreens.includes(s.id)}">${esc(s.name)}${S.screens.some(x => x.mirrorOf === s.id) ? ' + ' + esc(S.screens.filter(x => x.mirrorOf === s.id).map(x => x.name).join(', ')) : ''}</button>`).join('')}</div></div>
           <div class="progress"><i id="upBar"></i></div><div class="files" id="upTxt"></div>
           <div class="chips"><button class="btn pri" id="upGo"${uploading ? ' disabled' : ''}>Качи</button><button class="btn" id="upX"${uploading ? ' disabled' : ''}>Откажи</button></div>
         </div>` : ''}
 
         <nav class="tabs"><button data-t="list" aria-pressed="${tab === 'list'}">Върти се на „${esc(sc.name)}“</button><button data-t="lib" aria-pressed="${tab === 'lib'}">Библиотека (${S.media.length})</button></nav>
 
-        ${tab === 'list' ? `
+        ${tab === 'list' && mir ? `<div class="empty"><b>Показва същото като „${esc(mir.name)}“</b>Клиповете, датите и преходите се сменят там — важат и за двата екрана.<div style="margin-top:12px"><button class="btn pri" data-tab="${esc(mir.id)}">Отвори „${esc(mir.name)}“</button></div></div>`
+        : tab === 'list' ? `
           ${act.length ? `<div class="loopbar">${act.map(i => `<i class="${media(i.mediaId).type === 'video' ? 'v' : ''}" style="flex:${Math.max(1, itemLen(i))}" title="${esc(media(i.mediaId).name)}"></i>`).join('')}</div>
           <div class="loopinfo num">${act.length} активни · един кръг трае <b style="color:var(--ink)">${mmss(loop)}</b> · за час се върти около ${loop ? Math.floor(3600 / loop) : 0} пъти</div>` : ''}
           <div class="items" id="items">${pl.length ? pl.map((i, n) => { const m = media(i.mediaId); return `
@@ -455,7 +459,12 @@ function render() {
         <div class="card fields">
           <h2 class="sec" style="margin:0">Настройки на екрана</h2>
           <div class="f"><label for="scName">Име на сектора</label><input type="text" id="scName" value="${esc(sc.name)}"></div>
+          <div class="f"><label for="scMir">Какво показва</label><select id="scMir" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:var(--surface);font-weight:600">
+            <option value="">Собствен списък с клипове</option>
+            ${S.screens.filter(x => x.id !== sc.id && !x.mirrorOf).map(x => `<option value="${esc(x.id)}"${sc.mirrorOf === x.id ? ' selected' : ''}>Същото като „${esc(x.name)}“</option>`).join('')}
+          </select></div>
           <div class="f"><label for="scCl">LED плейър Colorlight (номер на терминала)</label><input type="text" id="scCl" inputmode="numeric" placeholder="празно — за телевизор" value="${esc(sc.colorlightId || '')}"></div>
+          ${mir ? `<p class="files" style="margin:0">Картина, лого, часовник и преходи идват от „${esc(mir.name)}“.</p>` : `
           <div><span class="flabel">Картина</span><div class="seg"><button data-fit="contain" aria-pressed="${sc.fit === 'contain'}">Цялата</button><button data-fit="cover" aria-pressed="${sc.fit === 'cover'}">Запълни екрана</button></div></div>
           <div class="tog"><div><b>Звук на видеата</b><span>Само в приложението на телевизора</span></div><button class="sw" data-set="sound" aria-pressed="${!!sc.sound}" aria-label="Звук"></button></div>
           <div class="tog"><div><b>Лого 300 в ъгъла</b><span>Горе вдясно, върху всичко</span></div><button class="sw" data-set="logo" aria-pressed="${!!sc.logo}" aria-label="Лого"></button></div>
@@ -463,13 +472,15 @@ function render() {
           <div class="tog"><div><b>Часовник и дата</b><span>Час и ден от седмицата на екрана</span></div><button class="sw" data-set="clock" aria-pressed="${!!sc.clock}" aria-label="Часовник"></button></div>
           ${sc.clock ? `<div class="seg"><button data-cpos="tl" aria-pressed="${sc.clockPos === 'tl'}">Горе вляво</button><button data-cpos="bl" aria-pressed="${(sc.clockPos || 'bl') === 'bl'}">Долу вляво</button><button data-cpos="br" aria-pressed="${sc.clockPos === 'br'}">Долу вдясно</button></div>` : ''}
           <div class="tog"><div><b>Живи снимки</b><span>Бавно приближаване на снимките</span></div><button class="sw" data-set="kenburns" aria-pressed="${sc.kenburns !== false}" aria-label="Живи снимки"></button></div>
+          `}
         </div>
 
-        <div class="card fields">
+        ${mir ? '' : `        <div class="card fields">
           <h2 class="sec" style="margin:0">Преход между клиповете</h2>
           <div class="trans">${TR.map(([k, n]) => `<button class="tr d-${k}" data-tr="${k}" aria-pressed="${sc.transition === k}"><div class="demo"><i class="a">A</i><i class="b">B</i></div>${n}</button>`).join('')}</div>
           <div><span class="flabel">Продължителност на прехода</span><div class="range"><input type="range" id="tdur" min="0.3" max="3" step="0.1" value="${sc.tdur || 1}"><b class="num" id="tdurV">${(sc.tdur || 1).toFixed(1)} сек</b></div></div>
         </div>
+        `}
 
         <button class="btn danger" id="delScr" style="align-self:flex-start">Премахни „${esc(sc.name)}“</button>
       </aside>
@@ -503,6 +514,10 @@ function bind(sc, pl) {
   $$('[data-fit]').forEach(b => b.onclick = () => patchScreen({ fit: b.dataset.fit }));
   $$('[data-cpos]').forEach(b => b.onclick = () => patchScreen({ clockPos: b.dataset.cpos }));
   $('#scCl').onchange = e => { patchScreen({ colorlightId: e.target.value.trim() }); toast('Запазено'); };
+  $('#scMir').onchange = async e => {
+    try { await api('/api/screens/' + encodeURIComponent(cur), { method: 'PATCH', body: JSON.stringify({ mirrorOf: e.target.value }) }); toast(e.target.value ? 'Показва същото като „' + srcOf({ mirrorOf: e.target.value }).name + '“' : 'Вече има собствен списък'); refresh(); }
+    catch (er) { toast(er.message); render(); }
+  };
   if (sc.colorlightId) {
     showShot(sc.id);
     $('#shotNew').onclick = () => loadShot(sc.id, true);
@@ -510,12 +525,15 @@ function bind(sc, pl) {
   $$('[data-set]').forEach(b => b.onclick = () => patchScreen({ [b.dataset.set]: b.getAttribute('aria-pressed') !== 'true' }));
   $$('[data-tr]').forEach(b => b.onclick = () => { patchScreen({ transition: b.dataset.tr }); toast('Преход: ' + trName(b.dataset.tr)); });
   const td = $('#tdur');
-  td.oninput = () => { $('#tdurV').textContent = (+td.value).toFixed(1) + ' сек'; };
-  td.onchange = () => patchScreen({ tdur: +td.value }, true);
+  if (td) {
+    td.oninput = () => { $('#tdurV').textContent = (+td.value).toFixed(1) + ' сек'; };
+    td.onchange = () => patchScreen({ tdur: +td.value }, true);
+  }
   $('#copy').onclick = () => {
     const u = BASE + '/tv/' + sc.id;
     navigator.clipboard.writeText(u).then(() => toast('Адресът е копиран'), () => { const r = document.createRange(); r.selectNodeContents($('.url code')); getSelection().removeAllRanges(); getSelection().addRange(r); });
   };
+  $$('.empty [data-tab]').forEach(b => b.onclick = () => { cur = b.dataset.tab; render(); });
   $('#delScr').onclick = async () => {
     if (!await ask(`Да премахна „${sc.name}“?`, 'Файловете остават в библиотеката. Телевизорът ще покаже „Няма екран“.', { yes: 'Премахни', danger: true })) return;
     await api('/api/screens/' + encodeURIComponent(sc.id), { method: 'DELETE' }); cur = null; refresh();
@@ -606,7 +624,7 @@ async function loadShot(id, fresh) {
 function setFiles(list) {
   picking = 0;
   if (!list.length) { render(); return; }
-  files = list; upScreens = [cur]; render();
+  files = list; upScreens = [srcOf(S.screens.find(s => s.id === cur)).id]; render();
   const pc = $('.pick'); if (pc) pc.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 (() => {

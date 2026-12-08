@@ -178,7 +178,8 @@ const upload = multer({ dest: TMP_DIR, limits: { fileSize: MAX_UPLOAD_MB * 1024 
 app.post('/api/upload', auth, upload.array('files', 30), (req, res) => {
   let screens = [];
   try { screens = JSON.parse(req.body.screens || '[]'); } catch {}
-  screens = screens.filter(id => db.playlists[id]);
+  screens = [...new Set(screens.map(id => { const x = db.screens.find(s => s.id === id); return x && x.mirrorOf ? x.mirrorOf : id; }))]
+    .filter(id => db.playlists[id]);
   const added = [];
   for (const f of req.files || []) {
     const mt = f.mimetype || '';
@@ -222,11 +223,18 @@ app.patch('/api/screens/:id', auth, (req, res) => {
   if (typeof b.clock === 'boolean') s.clock = b.clock;
   if (typeof b.xmas === 'boolean') s.xmas = b.xmas;
   if (typeof b.diag === 'boolean') s.diag = b.diag;
+  if (typeof b.mirrorOf === 'string') {
+    const t = b.mirrorOf ? db.screens.find(x => x.id === b.mirrorOf) : null;
+    if (b.mirrorOf && (!t || t.id === s.id || t.mirrorOf)) return res.status(400).json({ error: 'Може да се показва само екран, който има собствен списък' });
+    if (b.mirrorOf && db.screens.some(x => x.mirrorOf === s.id)) return res.status(400).json({ error: 'Други екрани показват този — първо ги сменете' });
+    s.mirrorOf = b.mirrorOf || '';
+  }
   if (typeof b.colorlightId === 'string' && /^\d{0,12}$/.test(b.colorlightId.trim())) s.colorlightId = b.colorlightId.trim();
   if (['tl', 'bl', 'br'].includes(b.clockPos)) s.clockPos = b.clockPos;
   save(); res.json({ ok: true });
 });
 app.delete('/api/screens/:id', auth, (req, res) => {
+  for (const x of db.screens) if (x.mirrorOf === req.params.id) x.mirrorOf = '';
   db.screens = db.screens.filter(x => x.id !== req.params.id);
   delete db.playlists[req.params.id];
   save(); res.json({ ok: true });
@@ -375,7 +383,8 @@ app.get('/api/play/:id', (req, res) => {
   const s = db.screens.find(x => x.id === req.params.id);
   if (!s) return res.status(404).json({ error: 'Няма такъв екран' });
   const d = today();
-  const items = (db.playlists[s.id] || [])
+  const src = (s.mirrorOf && db.screens.find(x => x.id === s.mirrorOf)) || s; // „показва същото като“
+  const items = (db.playlists[src.id] || [])
     .filter(i => i.on && (!i.from || i.from <= d) && (!i.to || i.to >= d))
     .map(i => ({ i, m: db.media.find(m => m.id === i.mediaId) }))
     .filter(x => x.m && x.m.status === 'ready' && x.m.file)
@@ -385,8 +394,8 @@ app.get('/api/play/:id', (req, res) => {
       return { id: i.id, type: m.type, url, seconds: i.seconds, name: m.name, transition: i.transition || '' };
     });
   res.set('Cache-Control', 'no-store');
-  res.json({ build: BUILD, key: crypto.createHash('md5').update(JSON.stringify([s, items])).digest('hex'), name: s.name, fit: s.fit, sound: s.sound,
-    transition: s.transition, tdur: s.tdur, kenburns: s.kenburns, logo: s.logo, clock: s.clock, clockPos: s.clockPos, xmas: !!s.xmas,
+  res.json({ build: BUILD, key: crypto.createHash('md5').update(JSON.stringify([s, src, items])).digest('hex'), name: s.name, fit: src.fit, sound: src.sound,
+    transition: src.transition, tdur: src.tdur, kenburns: src.kenburns, logo: src.logo, clock: src.clock, clockPos: src.clockPos, xmas: !!src.xmas,
     // LED плейърите (Colorlight) не показват видео слоя на уеб страницата — рисуваме кадрите в canvas
     canvas: req.query.canvas === '1', led: !!s.colorlightId, diag: !!s.diag, items });
 });
