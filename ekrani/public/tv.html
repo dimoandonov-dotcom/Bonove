@@ -275,7 +275,7 @@
         requestAnimationFrame(draw);
         v.style.opacity = '0';
       }
-      const guard = setTimeout(() => { window.__report('video', 'не тръгна за 20 сек: ' + item.name + ' state=' + v.readyState + ' err=' + (v.error && v.error.code)); next(); }, 20000); // не тръгва до 20 сек — следващото
+      const guard = setTimeout(() => { window.__report('video', 'не тръгна за 45 сек: ' + item.name + ' state=' + v.readyState + ' err=' + (v.error && v.error.code)); next(); }, 45000); // не тръгва до 45 сек — следващото (голям клип по бавна мрежа)
       if (list.length === 1) {
         // единствен клип — върти се без прекъсване; нов клип влиза в края на завъртането
         v.loop = true;
