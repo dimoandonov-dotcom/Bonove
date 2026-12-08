@@ -84,6 +84,8 @@
       const j = await r.json();
       // часовникът се сверява със сървъра — часът на телевизора често е сгрешен
       if (typeof j.now === 'number') skew = j.now - Date.now();
+      // клиповете се свалят в паметта на телевизора (и се довършват, ако е прекъснало)
+      if (j.items && j.items.some(i => !local[i.url])) stash(j.items);
       // нова версия на плейъра — презареждаме страницата
       if (j.build) { if (build && j.build !== build) { location.reload(); return; } build = j.build; }
       document.title = j.name || 'Екран';
@@ -164,6 +166,39 @@
   function cancelIn(root) {
     for (let i = RUN.length - 1; i >= 0; i--) if (root === RUN[i].el || root.contains(RUN[i].el)) { try { RUN[i].a.cancel(); } catch (e) {} RUN.splice(i, 1); }
   }
+  /* ---------- клиповете в паметта на телевизора ----------
+     Всеки клип се сваля веднъж (Cache Storage) и после се пуска оттам — без
+     паузи при бавен интернет. Докато се сваля, върви направо от сървъра. */
+  const CACHE = 'ekrani-media-v1';
+  const local = {};          // url → blob: адрес от кеша
+  let stashing = false, want = [];
+  function localSrc(url) { return local[url] || url; }
+  async function stash(items) {
+    if (PREVIEW || !window.caches) return;
+    want = items.map(i => i.url);
+    if (stashing) return; stashing = true;
+    try {
+      const c = await caches.open(CACHE);
+      // махаме клипове, които вече не са в списъка
+      for (const req of await c.keys()) { const u = new URL(req.url).pathname; if (!want.includes(u)) { await c.delete(req); if (local[u]) { URL.revokeObjectURL(local[u]); delete local[u]; } } }
+      for (const u of want.slice()) {
+        if (local[u]) continue;
+        let r = await c.match(u);
+        if (!r) {
+          try {
+            const net = await fetch(u, { cache: 'no-store' });
+            if (!net.ok) continue;
+            await c.put(u, net);
+            r = await c.match(u);
+            window.__report('cache', 'свален в паметта: ' + u);
+          } catch (e) { window.__report('cache', 'не се свали ' + u + ': ' + (e && e.message)); continue; }
+        }
+        if (r) local[u] = URL.createObjectURL(await r.blob());
+      }
+    } catch (e) { window.__report('cache', 'кешът не работи: ' + (e && e.message)); }
+    finally { stashing = false; }
+  }
+
   function clearSlot(el) {
     cancelIn(el);
     el.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); });
@@ -244,13 +279,13 @@
         if (list.length > 1) timer = setTimeout(next, item.seconds * 1000);
       };
       img.onerror = () => { timer = setTimeout(next, 1000); };
-      img.src = item.url;
+      img.src = localSrc(item.url);
       nextSlot.appendChild(img);
     } else {
       const v = document.createElement('video');
       v.playsInline = true; v.preload = 'auto';
       v.muted = !cfg.sound || !unlocked;
-      v.src = item.url;
+      v.src = localSrc(item.url);
       nextSlot.appendChild(v);
       if (cfg.canvas) {
         // видеото се рисува кадър по кадър в canvas — така се вижда и на LED плейърите
