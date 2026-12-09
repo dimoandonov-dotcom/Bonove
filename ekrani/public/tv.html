@@ -197,7 +197,7 @@
      паузи при бавен интернет. Докато се сваля, върви направо от сървъра. */
   const CACHE = 'ekrani-media-v1';
   const local = {};          // url → blob: адрес от кеша
-  let stashing = false, want = [], noRoom = false; // noRoom: паметта на браузъра е пълна — не теглим наново всеки път
+  let stashing = false, want = [], noRoom = false; const tooBig = new Set(); // noRoom: паметта на браузъра е пълна — не теглим наново всеки път
   function localSrc(url) { return local[url] || url; }
   async function stash(items) {
     if (PREVIEW || !window.caches) return;
@@ -211,7 +211,7 @@
         if (local[u]) continue;
         let r = await c.match(u);
         if (!r) {
-          if (noRoom) continue;
+          if (noRoom || tooBig.has(u)) continue;
           try {
             // ако клипът не се побира в паметта на браузъра (Samsung) — не го теглим успоредно
             // с пускането, иначе двете тегления си делят Wi-Fi-то и видеото насича
@@ -219,7 +219,7 @@
               const est = await navigator.storage.estimate();
               const h = await fetch(u, { method: 'HEAD', cache: 'no-store' });
               const len = +h.headers.get('content-length') || 0;
-              if (est.quota && len && est.usage + len > est.quota * 0.8) { window.__report('cache', 'няма място за ' + u + ' (' + Math.round(len / 1e6) + ' MB, свободни ' + Math.round((est.quota - est.usage) / 1e6) + ' MB) — върви от сървъра'); continue; }
+              if (est.quota && len && est.usage + len > est.quota * 0.8) { tooBig.add(u); window.__report('cache', 'няма място за ' + u + ' (' + Math.round(len / 1e6) + ' MB, свободни ' + Math.round((est.quota - est.usage) / 1e6) + ' MB) — върви от сървъра'); continue; }
             }
             const net = await fetch(u, { cache: 'no-store' });
             if (!net.ok) continue;
