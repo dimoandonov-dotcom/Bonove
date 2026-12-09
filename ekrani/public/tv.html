@@ -74,7 +74,11 @@
   if (/SMART-TV|Tizen/i.test(navigator.userAgent) && window.top === window && !PREVIEW && Q.get('app') !== '1') {
     document.body.innerHTML = '';
     const f = document.createElement('iframe');
-    f.src = location.pathname + '?inner=1';
+    // всеки телевизор си пази собствен номер, а сървърът казва кой екран е (виж /api/whoami)
+    let dev = ''; try { dev = localStorage.getItem('ekraniDev') || ''; if (!dev) { dev = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('ekraniDev', dev); } } catch (e) {}
+    const start = (id) => { f.src = '/tv/' + encodeURIComponent(id) + '?inner=1'; };
+    fetch('/api/whoami?dev=' + encodeURIComponent(dev) + '&id=' + encodeURIComponent(ID), { cache: 'no-store' })
+      .then(r => r.json()).then(j => start(j.id || ID)).catch(() => start(ID));
     f.allow = 'autoplay; fullscreen'; f.setAttribute('allowfullscreen', '');
     f.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;border:0;background:#000';
     f.onload = () => { try { f.focus(); } catch (e) {} };

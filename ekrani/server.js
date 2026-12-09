@@ -508,6 +508,27 @@ app.post('/api/play/:id/ping', (req, res) => {
   res.json({ ok: true });
 });
 
+/* ---------------- КОЙ ТЕЛЕВИЗОР Е ТОВА (браузърът на Samsung) ----------------
+   На Samsung не може да се пише адрес без дистанционно. Затова всички отварят един адрес,
+   а сървърът казва на всеки „ти си екран N“: в админа се натиска „чакам нов телевизор за екран N“,
+   отваря се браузърът на телевизора и първият нов телевизор, който се обади, става този екран. */
+let claim = null; // { id, until }
+app.post('/api/screens/:id/claim', auth, (req, res) => {
+  if (!db.screens.some(s => s.id === req.params.id)) return res.status(404).json({ error: 'Няма такъв екран' });
+  claim = { id: req.params.id, until: Date.now() + 5 * 60000 };
+  res.json({ ok: true });
+});
+app.get('/api/whoami', (req, res) => {
+  const dev = String(req.query.dev || '').slice(0, 40), asked = String(req.query.id || '');
+  if (!dev) return res.json({ id: asked });
+  db.devices = db.devices || {};
+  if (db.devices[dev] && db.screens.some(s => s.id === db.devices[dev])) return res.json({ id: db.devices[dev] });
+  let id = asked;
+  if (claim && claim.until > Date.now()) { id = claim.id; claim = null; }
+  if (db.screens.some(s => s.id === id)) { db.devices[dev] = id; save(false); }
+  res.json({ id });
+});
+
 app.use('/media', express.static(MEDIA_DIR, { immutable: true, maxAge: '365d' }));
 app.use('/static', express.static(path.join(__dirname, 'public'), { maxAge: '7d', index: false }));
 app.get('/tv/:id', (req, res) => res.sendFile(path.join(__dirname, 'public', 'tv.html')));
