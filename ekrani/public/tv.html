@@ -103,7 +103,7 @@
 
   async function load() {
     try {
-      const r = await fetch('/api/play/' + encodeURIComponent(ID) + (Q.get('canvas') === '1' ? '?canvas=1' : ''), { cache: 'no-store' });
+      const r = await fetch('/api/play/' + encodeURIComponent(ID) + (Q.get('canvas') === '1' ? '?canvas=1' : TIZEN ? '?lite=1' : ''), { cache: 'no-store' });
       if (r.status === 404) { say('Няма екран ' + ID, 'Провери номера в админ страницата'); return; }
       const j = await r.json();
       // часовникът се сверява със сървъра — часът на телевизора често е сгрешен

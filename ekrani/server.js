@@ -352,7 +352,7 @@ app.delete('/api/media/:id', auth, (req, res) => {
   if (!m) return res.status(404).json({ error: 'Няма такъв файл' });
   db.media = db.media.filter(x => x.id !== m.id);
   for (const k of Object.keys(db.playlists)) db.playlists[k] = db.playlists[k].filter(i => i.mediaId !== m.id);
-  for (const f of [m.file, m.thumb, m.led]) if (f) fs.rm(path.join(MEDIA_DIR, f), { force: true }, () => {});
+  for (const f of [m.file, m.thumb, m.led, m.lite]) if (f) fs.rm(path.join(MEDIA_DIR, f), { force: true }, () => {});
   save(); res.json({ ok: true });
 });
 
@@ -462,6 +462,28 @@ function ensureLed(m) {
   });
 }
 
+/* ---------------- ЛЕКО ВИДЕО ЗА SAMSUNG ----------------
+   Браузърът на Samsung не може да държи клиповете в паметта си (има място за ~50 MB) и ги пуска
+   направо от сървъра. Големите клипове (Full HD) засичат по Wi-Fi — правим им по-лек вариант 720p. */
+const liteJobs = new Set();
+function ensureLite(m) {
+  if (!HAS_FFMPEG || m.type !== 'video' || m.status !== 'ready' || m.lite || liteJobs.has(m.id)) return;
+  liteJobs.add(m.id);
+  ledChain = ledChain.then(async () => {
+    const out = m.id + '_lite.mp4';
+    const started = Date.now();
+    try {
+      await run('ffmpeg', ['-y', '-i', path.join(MEDIA_DIR, m.file),
+        '-vf', "scale='min(1280,iw)':-2,format=yuv420p", '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'main', '-level', '4.0',
+        '-b:v', '1400k', '-maxrate', '1800k', '-bufsize', '3000k', '-g', '50',
+        '-c:a', 'aac', '-b:a', '96k', '-ac', '2', '-movflags', '+faststart', path.join(MEDIA_DIR, out)]);
+      if (db.media.includes(m)) { m.lite = out; save(); console.log('Леко видео готово:', m.name, Math.round((Date.now() - started) / 1000) + ' сек'); }
+      else fs.rm(path.join(MEDIA_DIR, out), { force: true }, () => {});
+    } catch (e) { console.error('Леко видео не стана:', m.name, e.message); }
+    finally { liteJobs.delete(m.id); }
+  });
+}
+
 /* ---------------- ЗА ТЕЛЕВИЗОРА (без парола — само чете) ---------------- */
 function today() { // дата по българско време
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sofia', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -478,6 +500,7 @@ app.get('/api/play/:id', (req, res) => {
     .map(({ i, m }) => {
       let url = '/media/' + m.file;
       if (s.colorlightId && m.type === 'video') { ensureLed(m); if (m.led) url = '/media/' + m.led; }
+      else if (req.query.lite === '1' && m.type === 'video' && (m.size || 0) > 40e6) { ensureLite(m); if (m.lite) url = '/media/' + m.lite; }
       return { id: i.id, type: m.type, url, seconds: i.seconds, name: m.name, transition: i.transition || '', dur: m.type === 'video' ? (m.duration || 0) : i.seconds };
     });
   res.set('Cache-Control', 'no-store');
