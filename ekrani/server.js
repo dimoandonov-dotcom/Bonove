@@ -484,6 +484,13 @@ function ensureLite(m) {
   });
 }
 
+// леко видео за Samsung — вкл./изкл. (по подразбиране вкл.)
+app.post('/api/settings', auth, (req, res) => {
+  const b = req.body || {};
+  if (typeof b.samsungLite === 'boolean') db.samsungLite = b.samsungLite;
+  save(); res.json({ ok: true, samsungLite: db.samsungLite !== false });
+});
+
 /* ---------------- ЗА ТЕЛЕВИЗОРА (без парола — само чете) ---------------- */
 function today() { // дата по българско време
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sofia', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -500,7 +507,7 @@ app.get('/api/play/:id', (req, res) => {
     .map(({ i, m }) => {
       let url = '/media/' + m.file;
       if (s.colorlightId && m.type === 'video') { ensureLed(m); if (m.led) url = '/media/' + m.led; }
-      else if (req.query.lite === '1' && m.type === 'video' && (m.size || 0) > 40e6) { ensureLite(m); if (m.lite) url = '/media/' + m.lite; }
+      else if (req.query.lite === '1' && db.samsungLite !== false && m.type === 'video' && (m.size || 0) > 40e6) { ensureLite(m); if (m.lite) url = '/media/' + m.lite; }
       return { id: i.id, type: m.type, url, seconds: i.seconds, name: m.name, transition: i.transition || '', dur: m.type === 'video' ? (m.duration || 0) : i.seconds };
     });
   res.set('Cache-Control', 'no-store');
