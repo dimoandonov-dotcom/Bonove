@@ -101,13 +101,21 @@
     if (sub) { const b = document.createElement('small'); b.textContent = sub; msg.appendChild(b); }
   }
 
+  const clockS = [];
   async function load() {
     try {
+      const t0 = Date.now();
       const r = await fetch('/api/play/' + encodeURIComponent(ID) + (Q.get('canvas') === '1' ? '?canvas=1' : TIZEN ? '?lite=1' : ''), { cache: 'no-store' });
+      const t1 = Date.now();
       if (r.status === 404) { say('Няма екран ' + ID, 'Провери номера в админ страницата'); return; }
       const j = await r.json();
       // часовникът се сверява със сървъра — часът на телевизора често е сгрешен
-      if (typeof j.now === 'number') skew = j.now - Date.now();
+      // (като NTP: сървърът е отговорил по средата на заявката; пазим измерването с най-бърз отговор)
+      if (typeof j.now === 'number') {
+        const rtt = t1 - t0, sk = j.now - (t0 + t1) / 2;
+        clockS.push({ rtt, sk }); if (clockS.length > 20) clockS.shift();
+        skew = clockS.reduce((a, b) => (b.rtt < a.rtt ? b : a)).sk;
+      }
       // клиповете се свалят в паметта на телевизора (и се довършват, ако е прекъснало)
       if (j.items && j.items.some(i => !local[i.url])) stash(j.items);
       // нова версия на плейъра — презареждаме страницата
@@ -184,7 +192,7 @@
   function ping() {
     if (PREVIEW) return;
     fetch('/api/play/' + encodeURIComponent(ID) + '/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify((() => { const v = slots[cur] && slots[cur].querySelector('video'); return { current: currentName, pos: v ? v.currentTime : null, ready: v ? v.readyState : null, vw: v ? v.videoWidth : null, vh: v ? v.videoHeight : null, bright: v ? frameBright(v) : null, src: v ? v.src.split('/').pop() : '' }; })()) }).catch(() => {});
+      body: JSON.stringify((() => { const v = slots[cur] && slots[cur].querySelector('video'); return { current: currentName, drift: (v && syncOn() && syncPos().k === idx) ? Math.round((v.currentTime - syncPos().off) * 100) / 100 : null, rate: v ? v.playbackRate : null, pos: v ? v.currentTime : null, ready: v ? v.readyState : null, vw: v ? v.videoWidth : null, vh: v ? v.videoHeight : null, bright: v ? frameBright(v) : null, src: v ? v.src.split('/').pop() : '' }; })()) }).catch(() => {});
   }
 
   const RUN = []; // пуснати анимации: { el, a }
