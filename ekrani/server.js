@@ -503,7 +503,7 @@ const stRedirect = req => 'https://' + req.get('host') + '/st/callback';
 async function stTokenCall(params) {
   const st = db.st;
   const r = await fetch(ST_TOKEN, { method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + Buffer.from(st.clientId + ':' + st.clientSecret).toString('base64') },
+    headers: Object.assign({ 'Content-Type': 'application/x-www-form-urlencoded' }, st.clientSecret ? { Authorization: 'Basic ' + Buffer.from(st.clientId + ':' + st.clientSecret).toString('base64') } : {}),
     body: new URLSearchParams(params).toString() });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.access_token) throw new Error('SmartThings: ' + r.status + ' ' + (j.error_description || j.error || ''));
@@ -531,6 +531,20 @@ app.post('/api/st/app', auth, (req, res) => { // данните на прило�
   if (!b.clientId || !b.clientSecret) return res.status(400).json({ error: 'липсва clientId/clientSecret' });
   db.st = { clientId: String(b.clientId), clientSecret: String(b.clientSecret) }; save(false);
   res.json({ ok: true });
+});
+// вход през официалния SmartThings CLI (публичен клиент, без платен план): пренасяме refresh token-а от лаптопа
+const ST_CLI_CLIENT = 'd18cf96e-c626-4433-bf51-ddbb10c5d1ed';
+app.post('/api/st/cli', auth, async (req, res) => {
+  const t = String((req.body && req.body.refreshToken) || '');
+  if (!t) return res.status(400).json({ error: 'липсва refreshToken' });
+  const old = db.st;
+  db.st = { clientId: ST_CLI_CLIENT, refresh: t, mode: 'cli' };
+  try {
+    await stTokenCall({ grant_type: 'refresh_token', client_id: ST_CLI_CLIENT, refresh_token: t });
+    const r = await fetch(ST_API + '/devices', { headers: { Authorization: 'Bearer ' + db.st.access } });
+    const j = await r.json().catch(() => ({}));
+    res.json({ ok: r.ok, devices: (j.items || []).map(d => d.label || d.name) });
+  } catch (e) { db.st = old; save(false); res.status(400).json({ error: e.message }); }
 });
 app.post('/api/st/create-app', auth, async (req, res) => { // създава приложението с еднократен личен ключ (ключът не се пази)
   try {
