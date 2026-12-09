@@ -299,7 +299,7 @@
      Екраните с едно и също съдържание изчисляват кой клип и коя секунда да
      показват от часа на сървъра — така два телевизора показват един и същи кадър. */
   const EPOCH = Date.UTC(2026, 0, 1);
-  function syncOn() { return cfg.sync && list.length > 0 && list.every(i => i.dur > 0); }
+  function syncOn() { return cfg.sync && !TIZEN && list.length > 0 /* Samsung засича при скок по средата на клипа — пуска от началото */ && list.every(i => i.dur > 0); }
   function syncPos() {
     const total = list.reduce((a, i) => a + i.dur, 0);
     let t = ((Date.now() + skew - EPOCH) / 1000) % total;
