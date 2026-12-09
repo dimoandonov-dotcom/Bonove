@@ -31,7 +31,7 @@ try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch { HAS_F
 /* ---------------- БАЗА (JSON файл) ---------------- */
 const newId = () => crypto.randomBytes(6).toString('hex');
 const TRANSITIONS = ['fade', 'slide', 'up', 'zoom', 'blur', 'wipe', 'black', 'flip', 'cut', 'random'];
-const newScreen = id => ({ id, name: 'Екран ' + id, fit: 'contain', sound: false, transition: 'fade', tdur: 1, kenburns: true, logo: false, clock: true, clockPos: 'bl', xmas: true });
+const newScreen = id => ({ id, name: 'Екран ' + id, fit: 'contain', sound: false, transition: 'fade', tdur: 1, kenburns: true, logo: false, clock: true, clockPos: 'bl', xmas: true, night: true, nightFrom: '23:00', nightTo: '07:00' });
 function freshDb() {
   const db = { version: 1, screens: [], media: [], playlists: {} };
   for (let i = 1; i <= SCREENS_DEFAULT; i++) {
@@ -42,7 +42,8 @@ function freshDb() {
 }
 let db;
 try { db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); } catch { db = freshDb(); }
-// по-стари записи без новите полета
+// по-стари записи без новите полета (LED екранът отвън има собствен график — по подразбиране без нощен режим)
+for (const s of db.screens) if (s.night === undefined && s.colorlightId) s.night = false;
 for (const s of db.screens) for (const [k, v] of Object.entries(newScreen(s.id))) if (s[k] === undefined) s[k] = v;
 const live = {}; // screenId -> { lastSeen, current } — само в паметта
 
@@ -315,6 +316,8 @@ app.patch('/api/screens/:id', auth, (req, res) => {
   }
   if (typeof b.colorlightId === 'string' && /^\d{0,12}$/.test(b.colorlightId.trim())) s.colorlightId = b.colorlightId.trim();
   if (['tl', 'bl', 'br'].includes(b.clockPos)) s.clockPos = b.clockPos;
+  if (typeof b.night === 'boolean') s.night = b.night;
+  for (const k of ['nightFrom', 'nightTo']) if (typeof b[k] === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b[k])) s[k] = b[k];
   save(); res.json({ ok: true });
 });
 app.delete('/api/screens/:id', auth, (req, res) => {
@@ -482,6 +485,7 @@ app.get('/api/play/:id', (req, res) => {
     transition: src.transition, tdur: src.tdur, kenburns: src.kenburns, logo: src.logo, clock: src.clock, clockPos: src.clockPos, xmas: !!src.xmas,
     // LED плейърите (Colorlight) не показват видео слоя на уеб страницата — рисуваме кадрите в canvas
     canvas: req.query.canvas === '1', led: !!s.colorlightId, diag: !!s.diag,
+    night: s.night ? { from: s.nightFrom || '23:00', to: s.nightTo || '07:00' } : null,
     // екрани, които показват едно и също, вървят синхронно по часа на сървъра
     sync: !!(s.mirrorOf || db.screens.some(x => x.mirrorOf === s.id)), items });
 });

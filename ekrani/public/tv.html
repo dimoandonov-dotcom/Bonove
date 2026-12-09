@@ -30,6 +30,7 @@
   #msg img{width:18vw;opacity:.95;margin-bottom:1.4vw}
   #msg small{margin-top:1vw}
   #msg small{font-size:1.2vw;font-weight:400;opacity:.6}
+  #night{position:absolute;top:0;right:0;bottom:0;left:0;background:#000;z-index:50;display:flex;align-items:flex-end;justify-content:center;color:#555;font:600 2vw system-ui,sans-serif;padding-bottom:3vw}
   #tap{position:absolute;right:2vw;bottom:2vw;color:#fff;background:rgba(0,0,0,.6);padding:.6vw 1.2vw;border-radius:1vw;
     font:500 1.2vw -apple-system,"Segoe UI",Roboto,sans-serif;display:none;z-index:6}
 </style>
@@ -57,6 +58,7 @@
 <img id="logo" src="/static/logo-white.png" alt="">
 <div id="clock" class="bl"><b id="ckT"></b><span id="ckD"></span></div>
 <div id="msg" hidden></div>
+<div id="night" hidden></div>
 <div id="tap">Натисни OK за звук</div>
 <script>
 (() => {
@@ -68,7 +70,7 @@
   const msg = document.getElementById('msg');
   let cur = 0, list = [], key = '', pending = null, idx = -1, timer = null;
   let cfg = { sound: false, transition: 'fade', tdur: 1, kenburns: true };
-  let currentName = '', started = Date.now(), first = true, build = '', xmasLogo = true, reloadSoon = false, skew = 0; // skew: разлика между часовника на телевизора и сървъра
+  let currentName = '', started = Date.now(), first = true, build = '', xmasLogo = true, reloadSoon = false, skew = 0, night = null, asleep = false; // skew: разлика между часовника на телевизора и сървъра
 
   function say(t, sub) {
     msg.hidden = !t; msg.innerHTML = ''; if (!t) return;
@@ -104,6 +106,7 @@
       xmasLogo = !!j.xmas;
       document.body.classList.toggle('clock', !!j.clock);
       document.getElementById('clock').className = j.clockPos || 'bl';
+      night = j.night || null;
       cfg = { sound: !!j.sound && !PREVIEW, transition: j.transition || 'fade', tdur: j.tdur || 1, kenburns: j.kenburns !== false, canvas: !!j.canvas, sync: !!j.sync };
       if (j.key !== key) {
         key = j.key;
@@ -214,6 +217,7 @@
 
   function next() {
     clearTimeout(timer);
+    if (asleep) return;
     if (pending) {
       list = pending; pending = null; idx = -1;
       if (!list.length) { slots.forEach(clearSlot); say(document.title, 'Няма пуснато съдържание'); return; }
@@ -402,6 +406,23 @@
     const d = sofia(new Date(Date.now() + skew));
     document.getElementById('ckT').textContent = p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes());
     document.getElementById('ckD').textContent = DNI[d.getUTCDay()] + ', ' + d.getUTCDate() + ' ' + MES[d.getUTCMonth()];
+    nightCheck(d);
+  }
+  // нощен режим: черен екран между две времена (по българско време), видеата спират
+  const mins = (t) => { const a = String(t).split(':'); return +a[0] * 60 + +a[1]; };
+  function nightCheck(d) {
+    let on = false;
+    if (night) {
+      const m = d.getUTCHours() * 60 + d.getUTCMinutes(), f = mins(night.from), t = mins(night.to);
+      on = f === t ? false : f < t ? (m >= f && m < t) : (m >= f || m < t);
+    }
+    const el = document.getElementById('night');
+    if (on && !asleep) {
+      asleep = true; el.hidden = false; el.textContent = PREVIEW ? 'Нощен режим до ' + night.to : '';
+      clearTimeout(timer); document.querySelectorAll('video').forEach(v => { try { v.muted = true; v.pause(); } catch (e) {} });
+    } else if (!on && asleep) {
+      asleep = false; location.reload(); // сутрин — започва начисто
+    }
   }
   tick(); setInterval(tick, 5000);
 

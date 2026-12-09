@@ -110,6 +110,7 @@ h2.sec .cnt{font:700 12px var(--f-body);background:var(--sunk);color:var(--muted
 .seg{display:flex;background:var(--sunk);border-radius:11px;padding:3px;gap:3px}
 .seg button{flex:1;border:0;background:transparent;border-radius:9px;padding:8px 6px;font-weight:700;font-size:13.5px;color:var(--muted)}
 .seg button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.ntime{display:flex;gap:10px}.ntime label{flex:1;display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--muted,#666)}.ntime input{padding:9px 10px;border:1px solid var(--line);border-radius:11px;background:var(--surface);font-weight:700;font-size:16px;color:inherit}
 .tog{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0}
 .tog div b{display:block;font-weight:700;font-size:14px}
 .tog div span{font-size:12.5px;color:var(--muted)}
@@ -473,6 +474,8 @@ function render() {
           ${sc.clock ? `<div class="seg"><button data-cpos="tl" aria-pressed="${sc.clockPos === 'tl'}">Горе вляво</button><button data-cpos="bl" aria-pressed="${(sc.clockPos || 'bl') === 'bl'}">Долу вляво</button><button data-cpos="br" aria-pressed="${sc.clockPos === 'br'}">Долу вдясно</button></div>` : ''}
           <div class="tog"><div><b>Живи снимки</b><span>Бавно приближаване на снимките</span></div><button class="sw" data-set="kenburns" aria-pressed="${sc.kenburns !== false}" aria-label="Живи снимки"></button></div>
           `}
+          <div class="tog"><div><b>Нощен режим</b><span>Черен екран и спрени видеа през нощта</span></div><button class="sw" data-set="night" aria-pressed="${!!sc.night}" aria-label="Нощен режим"></button></div>
+          ${sc.night ? `<div class="ntime"><label>Гаси в <input type="time" id="nFrom" value="${esc(sc.nightFrom || '23:00')}"></label><label>Пуска в <input type="time" id="nTo" value="${esc(sc.nightTo || '07:00')}"></label></div>` : ''}
         </div>
 
         ${mir ? '' : `        <div class="card fields">
@@ -513,6 +516,7 @@ function bind(sc, pl) {
   $('#scName').onchange = e => { patchScreen({ name: e.target.value }); toast('Името е запазено'); };
   $$('[data-fit]').forEach(b => b.onclick = () => patchScreen({ fit: b.dataset.fit }));
   $$('[data-cpos]').forEach(b => b.onclick = () => patchScreen({ clockPos: b.dataset.cpos }));
+  ['nFrom', 'nTo'].forEach(id => { const e = $('#' + id); if (e) e.onchange = () => { if (e.value) { patchScreen({ [id === 'nFrom' ? 'nightFrom' : 'nightTo']: e.value }); toast('Запазено'); } }; });
   $('#scCl').onchange = e => { patchScreen({ colorlightId: e.target.value.trim() }); toast('Запазено'); };
   $('#scMir').onchange = async e => {
     try { await api('/api/screens/' + encodeURIComponent(cur), { method: 'PATCH', body: JSON.stringify({ mirrorOf: e.target.value }) }); toast(e.target.value ? 'Показва същото като „' + srcOf({ mirrorOf: e.target.value }).name + '“' : 'Вече има собствен списък'); refresh(); }
