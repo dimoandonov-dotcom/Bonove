@@ -313,7 +313,12 @@
     if (p.k !== idx) { if (list.length > 1) next(); return; }
     if (!v || v.paused || v.readyState < 2) return;
     const diff = v.currentTime - p.off;
-    if (Math.abs(diff) > (TIZEN ? 1.5 : 0.4) && p.off < (v.duration || 1e9) - 1) v.currentTime = p.off; // изостанал — донагласяме (Samsung — по-рядко, всеки скок му струва зареждане)
+    if (TIZEN && Math.abs(diff) < 3) { // Samsung: без скокове — леко ускорява/забавя, докато се изравни
+      const r = Math.abs(diff) < 0.1 ? 1 : 1 - Math.max(-0.06, Math.min(0.06, diff * 0.06));
+      if (Math.abs(v.playbackRate - r) > 0.001) v.playbackRate = r;
+      return;
+    }
+    if (Math.abs(diff) > 0.4 && p.off < (v.duration || 1e9) - 1) v.currentTime = p.off; // изостанал — донагласяме (Samsung — по-рядко, всеки скок му струва зареждане)
   }, 4000);
 
   function show(item, off) {
