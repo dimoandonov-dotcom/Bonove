@@ -137,7 +137,7 @@
       document.body.classList.toggle('clock', !!j.clock);
       document.getElementById('clock').className = j.clockPos || 'bl';
       night = j.night || null;
-      cfg = { sound: !!j.sound && !PREVIEW, transition: j.transition || 'fade', tdur: j.tdur || 1, kenburns: j.kenburns !== false, canvas: !!j.canvas, sync: !!j.sync };
+      cfg = { sound: !!j.sound && !PREVIEW, transition: j.transition || 'fade', tdur: j.tdur || 1, kenburns: j.kenburns !== false, canvas: !!j.canvas, sync: !!j.sync, cycle: j.cycle || null };
       if (j.key !== key) {
         key = j.key;
         if (!list.length) { list = j.items; idx = -1; if (list.length) { say(''); next(); } else say(j.name, 'Няма пуснато съдържание'); }
@@ -310,7 +310,10 @@
   function syncOn() { return cfg.sync && list.length > 0 && list.every(i => i.dur > 0); }
   function syncPos() {
     const total = list.reduce((a, i) => a + i.dur, 0);
-    let t = ((Date.now() + skew - EPOCH) / 1000) % total;
+    const now = Date.now() + skew, c = cfg.cycle;
+    // касите: всеки наш прозорец започва от първия клип (между тях вървят рекламите на HDMI)
+    const base = c ? c.epoch + Math.floor((now - c.epoch + 15e3) / c.period) * c.period : EPOCH;
+    let t = (Math.max(0, now - base) / 1000) % total;
     for (let k = 0; k < list.length; k++) { if (t < list[k].dur) return { k, off: t }; t -= list[k].dur; }
     return { k: 0, off: 0 };
   }
@@ -435,7 +438,12 @@
   addEventListener('keydown', unlock); addEventListener('click', unlock);
 
   async function wake() { try { if (navigator.wakeLock && !PREVIEW) await navigator.wakeLock.request('screen'); } catch (e) {} }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+  document.addEventListener('visibilitychange', () => { // връщане от HDMI — пускаме видеото отново
+    if (document.hidden) return;
+    wake();
+    const v = slots[cur] && slots[cur].querySelector('video');
+    if (v && v.paused) v.play().catch(() => {});
+  });
   wake();
 
   // часовник и дата по българско време

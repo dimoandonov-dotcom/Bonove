@@ -45,6 +45,11 @@ try { db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); } catch { db = freshDb(
 // по-стари записи без новите полета (LED екранът отвън има собствен график — по подразбиране без нощен режим)
 for (const s of db.screens) if (s.night === undefined && s.colorlightId) s.night = false;
 for (const s of db.screens) for (const [k, v] of Object.entries(newScreen(s.id))) if (s[k] === undefined) s[k] = v;
+// Samsung телевизорите на касите: SmartThings id и входът с рекламите на доставчика
+for (const [id, stId, hdmi] of [['5', 'a092c8ca-3261-e74e-6d7e-ae3e6e52286c', 'HDMI3'], ['6', '62c2bad0-178d-e7b4-40cb-2e51aa178870', 'HDMI2'], ['7', '03357dd5-70f0-6c53-ee6d-837173b4ae6d', 'HDMI2']]) {
+  const s = db.screens.find(x => x.id === id); if (s && !s.stId) { s.stId = stId; s.hdmi = hdmi; }
+}
+if (!db.hdmiCycle) db.hdmiCycle = { on: true, ours: 11, theirs: 15 };
 const live = {}; // screenId -> { lastSeen, current } — само в паметта
 
 let saveTimer = null;
@@ -488,7 +493,12 @@ function ensureLite(m) {
 app.post('/api/settings', auth, (req, res) => {
   const b = req.body || {};
   if (typeof b.samsungLite === 'boolean') db.samsungLite = b.samsungLite;
-  save(); res.json({ ok: true, samsungLite: db.samsungLite !== false });
+  if (b.hdmiCycle && typeof b.hdmiCycle === 'object') {
+    const c = b.hdmiCycle;
+    if (typeof c.on === 'boolean') db.hdmiCycle.on = c.on;
+    for (const k of ['ours', 'theirs']) if (c[k] >= 1 && c[k] <= 240) db.hdmiCycle[k] = +c[k];
+  }
+  save(); res.json({ ok: true, samsungLite: db.samsungLite !== false, hdmiCycle: db.hdmiCycle });
 });
 
 /* ---------------- SMARTTHINGS (Samsung телевизорите) ----------------
@@ -585,6 +595,50 @@ app.post('/api/st/command', auth, async (req, res) => {
   catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+/* Касите: редуване — X минути нашите клипове (браузъра), Y минути техните реклами (HDMI).
+   Всички каси сменят едновременно; нашият цикъл започва винаги от първия клип. */
+const CYCLE_EPOCH = Date.UTC(2026, 0, 1);
+function cycleInfo() {
+  const c = db.hdmiCycle || {};
+  if (!c.on || !(db.st && db.st.refresh)) return null;
+  return { epoch: CYCLE_EPOCH, period: (c.ours + c.theirs) * 60e3, ours: c.ours * 60e3 };
+}
+function sofiaMins() {
+  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Sofia', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
+  return (+p[0] % 24) * 60 + +p[1];
+}
+const hmM = t => { const [h, m] = String(t).split(':'); return +h * 60 + +m; };
+function isNight(s) {
+  if (!s.night) return false;
+  const m = sofiaMins(), f = hmM(s.nightFrom || '23:00'), t = hmM(s.nightTo || '07:00');
+  return f < t ? (m >= f && m < t) : (m >= f || m < t);
+}
+const cycleLog = []; const applied = {};
+async function cycleTick() {
+  const ci = cycleInfo(); if (!ci) return;
+  const ph = (Date.now() - ci.epoch) % ci.period;
+  const wantNow = (ph < ci.ours - 5e3 || ph > ci.period - 12e3) ? 'ours' : 'theirs'; // браузърът тръгва 12 с по-рано, за да хване началото
+  for (const s of db.screens) {
+    if (!s.stId || !s.hdmi) continue;
+    const want = isNight(s) ? 'ours' : wantNow; // нощем — нашият черен нощен екран, не рекламите
+    const a = applied[s.id];
+    if (a && a.want === want && (a.ok || Date.now() - a.at < 60e3)) continue;
+    const cmd = want === 'ours'
+      ? [{ component: 'main', capability: 'custom.launchapp', command: 'launchApp', arguments: ['org.tizen.browser', 'Internet'] }]
+      : [{ component: 'main', capability: 'samsungvd.mediaInputSource', command: 'setInputSource', arguments: [s.hdmi] }];
+    const row = { at: new Date().toISOString(), screen: s.id, want, ok: false };
+    try { await stCmd(s.stId, cmd); row.ok = true; } catch (e) { row.err = e.message.slice(0, 200); }
+    applied[s.id] = { want, at: Date.now(), ok: row.ok };
+    cycleLog.push(row); if (cycleLog.length > 100) cycleLog.shift();
+    console.log('[каси]', s.id, want, row.ok ? 'ok' : row.err);
+  }
+}
+setInterval(() => cycleTick().catch(e => console.error('cycle', e.message)), 5000);
+app.get('/api/cycle', auth, (req, res) => {
+  const ci = cycleInfo();
+  res.json({ cfg: db.hdmiCycle, active: !!ci, phase: ci ? Math.round(((Date.now() - ci.epoch) % ci.period) / 1000) : null, applied, log: cycleLog.slice(-20) });
+});
+
 /* ---------------- ЗА ТЕЛЕВИЗОРА (без парола — само чете) ---------------- */
 function today() { // дата по българско време
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sofia', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -611,7 +665,7 @@ app.get('/api/play/:id', (req, res) => {
     canvas: req.query.canvas === '1', led: !!s.colorlightId, diag: !!s.diag,
     night: s.night ? { from: s.nightFrom || '23:00', to: s.nightTo || '07:00' } : null,
     // екрани, които показват едно и също, вървят синхронно по часа на сървъра
-    sync: !!(s.mirrorOf || db.screens.some(x => x.mirrorOf === s.id)), items });
+    sync: !!(s.mirrorOf || db.screens.some(x => x.mirrorOf === s.id)), cycle: s.hdmi ? cycleInfo() : null, items });
 });
 // Дневник от плейърите — грешки и версия на браузъра (за диагностика)
 const playLogs = {};
