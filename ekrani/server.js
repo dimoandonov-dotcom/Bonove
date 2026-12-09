@@ -175,6 +175,8 @@ app.get('/api/state', auth, (req, res) => {
   res.json({
     ...db,
     screens: db.screens.map(s => ({ ...s, online: !!(live[s.id] && now - live[s.id].lastSeen < 90000), lastSeen: live[s.id] && live[s.id].lastSeen, current: live[s.id] && live[s.id].current, pos: live[s.id] && live[s.id].pos, ready: live[s.id] && live[s.id].ready, bright: live[s.id] && live[s.id].bright, src: live[s.id] && live[s.id].src, drift: live[s.id] && live[s.id].drift, rate: live[s.id] && live[s.id].rate })),
+    st: { connected: !!(db.st && db.st.refresh), err: (db.st && db.st.err) || null }, // ключовете не излизат към браузъра
+    cycleNow: (() => { const ci = cycleInfo(); return ci ? { phase: (now - ci.epoch) % ci.period, period: ci.period, ours: ci.ours } : null; })(),
     disk: diskUsage(), ffmpeg: HAS_FFMPEG, queue: queue.length + (busy ? 1 : 0)
   });
 });

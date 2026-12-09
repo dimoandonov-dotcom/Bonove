@@ -485,6 +485,16 @@ function render() {
         </div>
         `}
 
+
+        ${sc.hdmi ? (() => { const c = S.hdmiCycle || { on: false, ours: 11, theirs: 15 }, n = S.cycleNow;
+          const ours = n && n.phase < n.ours, left = n ? (ours ? n.ours - n.phase : n.period - n.phase) : 0;
+          const at = new Date(Date.now() + left).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' });
+          return `<div class="card fields">
+          <h2 class="sec" style="margin:0">График на касите</h2>
+          <div class="tog"><div><b>Редуване с техните реклами</b><span>Важи за трите каси наведнъж</span></div><button class="sw" id="cyOn" aria-pressed="${!!c.on}" aria-label="График на касите"></button></div>
+          ${c.on ? `<div class="ntime"><label>Нашите клипове <input type="number" id="cyOurs" min="1" max="240" value="${c.ours}"> мин</label><label>Техните реклами <input type="number" id="cyTheirs" min="1" max="240" value="${c.theirs}"> мин</label></div>
+          <p class="files" style="margin:0">${!S.st || !S.st.connected ? '⚠️ SmartThings не е свързан' : n ? `Сега: <b style="color:var(--ink)">${ours ? 'нашите клипове' : 'техните реклами'}</b> · сменя в ${at}` : ''}</p>` : '<p class="files" style="margin:0">Изключено: касите показват само нашите клипове.</p>'}
+        </div>`; })() : ''}
         <button class="btn danger" id="delScr" style="align-self:flex-start">Премахни „${esc(sc.name)}“</button>
       </aside>
     </div>` : ''}
@@ -517,6 +527,9 @@ function bind(sc, pl) {
   $$('[data-fit]').forEach(b => b.onclick = () => patchScreen({ fit: b.dataset.fit }));
   $$('[data-cpos]').forEach(b => b.onclick = () => patchScreen({ clockPos: b.dataset.cpos }));
   ['nFrom', 'nTo'].forEach(id => { const e = $('#' + id); if (e) e.onchange = () => { if (e.value) { patchScreen({ [id === 'nFrom' ? 'nightFrom' : 'nightTo']: e.value }); toast('Запазено'); } }; });
+  const cySave = async b => { try { const j = await api('/api/settings', { method: 'POST', body: JSON.stringify({ hdmiCycle: b }) }); S.hdmiCycle = j.hdmiCycle; toast('Графикът е запазен'); } catch (e) { toast(e.message); } refresh(); };
+  if ($('#cyOn')) $('#cyOn').onclick = () => cySave({ on: !(S.hdmiCycle && S.hdmiCycle.on) });
+  ['cyOurs', 'cyTheirs'].forEach(id => { const e = $('#' + id); if (e) e.onchange = () => { const v = +e.value; if (v >= 1 && v <= 240) cySave({ [id === 'cyOurs' ? 'ours' : 'theirs']: v }); }; });
   $('#scCl').onchange = e => { patchScreen({ colorlightId: e.target.value.trim() }); toast('Запазено'); };
   $('#scMir').onchange = async e => {
     try { await api('/api/screens/' + encodeURIComponent(cur), { method: 'PATCH', body: JSON.stringify({ mirrorOf: e.target.value }) }); toast(e.target.value ? 'Показва същото като „' + srcOf({ mirrorOf: e.target.value }).name + '“' : 'Вече има собствен списък'); refresh(); }
