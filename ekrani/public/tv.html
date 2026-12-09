@@ -181,7 +181,7 @@
      паузи при бавен интернет. Докато се сваля, върви направо от сървъра. */
   const CACHE = 'ekrani-media-v1';
   const local = {};          // url → blob: адрес от кеша
-  let stashing = false, want = [];
+  let stashing = false, want = [], noRoom = false; // noRoom: паметта на браузъра е пълна — не теглим наново всеки път
   function localSrc(url) { return local[url] || url; }
   async function stash(items) {
     if (PREVIEW || !window.caches) return;
@@ -195,13 +195,14 @@
         if (local[u]) continue;
         let r = await c.match(u);
         if (!r) {
+          if (noRoom) continue;
           try {
             const net = await fetch(u, { cache: 'no-store' });
             if (!net.ok) continue;
             await c.put(u, net);
             r = await c.match(u);
             window.__report('cache', 'свален в паметта: ' + u);
-          } catch (e) { window.__report('cache', 'не се свали ' + u + ': ' + (e && e.message)); continue; }
+          } catch (e) { if (/quota/i.test(e && (e.name + e.message))) noRoom = true; window.__report('cache', 'не се свали ' + u + ': ' + (e && e.message)); continue; }
         }
         if (r) local[u] = URL.createObjectURL(await r.blob());
       }
