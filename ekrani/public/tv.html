@@ -321,7 +321,7 @@
     if (p.k !== idx) { if (list.length > 1) next(); return; }
     if (!v || v.paused || v.readyState < 2) return;
     const diff = v.currentTime - p.off;
-    if (TIZEN && Math.abs(diff) < 3) { // Samsung: без скокове — леко ускорява/забавя, докато се изравни
+    if (TIZEN && Math.abs(diff) < 1.2) { // Samsung: без скокове — леко ускорява/забавя, докато се изравни
       const r = Math.abs(diff) < 0.1 ? 1 : 1 - Math.max(-0.06, Math.min(0.06, diff * 0.06));
       if (Math.abs(v.playbackRate - r) > 0.001) v.playbackRate = r;
       return;
