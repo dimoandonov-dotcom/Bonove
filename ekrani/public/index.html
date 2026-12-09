@@ -488,7 +488,7 @@ function render() {
 
         ${sc.hdmi ? (() => { const c = S.hdmiCycle || { on: false, ours: 11, theirs: 15 }, n = S.cycleNow;
           const ours = n && n.phase < n.ours, left = n ? (ours ? n.ours - n.phase : n.period - n.phase) : 0;
-          const at = new Date(Date.now() + left).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' });
+          const at = new Date(Date.now() + left).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Sofia' });
           return `<div class="card fields">
           <h2 class="sec" style="margin:0">График на касите</h2>
           <div class="tog"><div><b>Редуване с техните реклами</b><span>Важи за трите каси наведнъж</span></div><button class="sw" id="cyOn" aria-pressed="${!!c.on}" aria-label="График на касите"></button></div>
