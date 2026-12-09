@@ -66,6 +66,22 @@
   const ID = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop() || '1');
   const Q = new URLSearchParams(location.search);
   const PREVIEW = Q.has('preview');           // прегледът в админа — не се брои за телевизор, без звук
+
+  /* Браузърът на Samsung (Tizen): цял екран се пуска само с натискане на OK и се губи при
+     всяко презареждане. Затова тук страницата е само „рамка“ на цял екран, а плейърът
+     върви вътре в нея — той се презарежда (нова версия, сутрин...), рамката и целият екран остават. */
+  if (/SMART-TV|Tizen/i.test(navigator.userAgent) && window.top === window && !PREVIEW && Q.get('app') !== '1') {
+    document.body.innerHTML = '';
+    const f = document.createElement('iframe');
+    f.src = location.pathname + '?inner=1';
+    f.allow = 'autoplay; fullscreen'; f.setAttribute('allowfullscreen', '');
+    f.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;border:0;background:#000';
+    f.onload = () => { try { f.focus(); } catch (e) {} };
+    document.body.appendChild(f);
+    const fs = () => { const el = document.documentElement; if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {}); };
+    addEventListener('keydown', fs); addEventListener('click', fs);
+    return;
+  }
   const POLL = PREVIEW ? 10000 : 30000;
   const slots = [document.getElementById('s0'), document.getElementById('s1')];
   const msg = document.getElementById('msg');
@@ -390,8 +406,9 @@
   function unlock() {
     if (PREVIEW) return;
     unlocked = true; document.getElementById('tap').style.display = 'none';
-    const el = document.documentElement;
-    if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    let d = document; try { if (window.top !== window) d = window.top.document; } catch (e) {} // в рамката — цял екран на рамката
+    const el = d.documentElement;
+    if (!d.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {});
     if (cfg.sound) document.querySelectorAll('video').forEach(v => { v.muted = false; });
   }
   addEventListener('keydown', unlock); addEventListener('click', unlock);
