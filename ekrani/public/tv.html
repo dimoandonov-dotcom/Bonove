@@ -210,7 +210,7 @@
             await c.put(u, net);
             r = await c.match(u);
             window.__report('cache', 'свален в паметта: ' + u);
-          } catch (e) { noRoom = true; // не опитваме пак до презареждане window.__report('cache', 'не се свали ' + u + ': ' + (e && e.message)); continue; }
+          } catch (e) { noRoom = true; /* не опитваме пак до презареждане */ window.__report('cache', 'не се свали ' + u + ': ' + (e && e.message)); continue; }
         }
         if (r) local[u] = URL.createObjectURL(await r.blob());
       }
