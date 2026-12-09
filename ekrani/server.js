@@ -532,6 +532,20 @@ app.post('/api/st/app', auth, (req, res) => { // данните на прило�
   db.st = { clientId: String(b.clientId), clientSecret: String(b.clientSecret) }; save(false);
   res.json({ ok: true });
 });
+app.post('/api/st/create-app', auth, async (req, res) => { // създава приложението с еднократен личен ключ (ключът не се пази)
+  try {
+    const t = String((req.body && req.body.token) || '');
+    if (!t) return res.status(400).json({ error: 'липсва ключ' });
+    const r = await fetch(ST_API + '/apps', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appName: 'ekrani300' + Date.now().toString(36), displayName: 'Ekrani 300', description: 'Screens scheduler', appType: 'API_ONLY',
+        classifications: ['CONNECTED_SERVICE'], singleInstance: true, apiOnly: {},
+        oauth: { clientName: 'Ekrani 300', scope: ['r:devices:*', 'x:devices:*'], redirectUris: ['https://' + req.get('host') + '/st/callback'] } }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.oauthClientId) return res.status(502).json({ error: 'SmartThings ' + r.status + ' ' + JSON.stringify(j).slice(0, 300) });
+    db.st = { clientId: j.oauthClientId, clientSecret: j.oauthClientSecret }; save(false);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
 app.get('/api/st/login', auth, (req, res) => {
   if (!db.st || !db.st.clientId) return res.status(400).send('Първо трябва приложение в SmartThings');
   db.st.state = crypto.randomBytes(12).toString('hex'); save(false);
