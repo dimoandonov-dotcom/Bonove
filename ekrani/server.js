@@ -541,7 +541,10 @@ app.post('/api/st/create-app', auth, async (req, res) => { // създава п�
         classifications: ['CONNECTED_SERVICE'], singleInstance: true, apiOnly: {},
         oauth: { clientName: 'Ekrani 300', scope: ['r:devices:*', 'x:devices:*'], redirectUris: ['https://' + req.get('host') + '/st/callback'] } }) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.oauthClientId) return res.status(502).json({ error: 'SmartThings ' + r.status + ' ' + JSON.stringify(j).slice(0, 300) });
+    if (!r.ok || !j.oauthClientId) {
+      const chk = async u => (await fetch(ST_API + u, { headers: { Authorization: 'Bearer ' + t } })).status;
+      return res.status(502).json({ error: 'SmartThings ' + r.status + ' ' + JSON.stringify(j).slice(0, 300), devices: await chk('/devices'), apps: await chk('/apps') });
+    }
     db.st = { clientId: j.oauthClientId, clientSecret: j.oauthClientSecret }; save(false);
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
