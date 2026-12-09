@@ -49,7 +49,7 @@ for (const s of db.screens) for (const [k, v] of Object.entries(newScreen(s.id))
 for (const [id, stId, hdmi] of [['5', 'a092c8ca-3261-e74e-6d7e-ae3e6e52286c', 'HDMI3'], ['6', '62c2bad0-178d-e7b4-40cb-2e51aa178870', 'HDMI2'], ['7', '03357dd5-70f0-6c53-ee6d-837173b4ae6d', 'HDMI2']]) {
   const s = db.screens.find(x => x.id === id); if (s && !s.stId) { s.stId = stId; s.hdmi = hdmi; }
 }
-if (!db.hdmiCycle) db.hdmiCycle = { on: true, ours: 11, theirs: 15 };
+if (!db.hdmiCycle) db.hdmiCycle = { on: true, ours: 0, theirs: 15 };
 const live = {}; // screenId -> { lastSeen, current } — само в паметта
 
 let saveTimer = null;
@@ -176,7 +176,7 @@ app.get('/api/state', auth, (req, res) => {
     ...db,
     screens: db.screens.map(s => ({ ...s, online: !!(live[s.id] && now - live[s.id].lastSeen < 90000), lastSeen: live[s.id] && live[s.id].lastSeen, current: live[s.id] && live[s.id].current, pos: live[s.id] && live[s.id].pos, ready: live[s.id] && live[s.id].ready, bright: live[s.id] && live[s.id].bright, src: live[s.id] && live[s.id].src, drift: live[s.id] && live[s.id].drift, rate: live[s.id] && live[s.id].rate })),
     st: { connected: !!(db.st && db.st.refresh), err: (db.st && db.st.err) || null }, // ключовете не излизат към браузъра
-    cycleNow: (() => { const ci = cycleInfo(); return ci ? { phase: (now - ci.epoch) % ci.period, period: ci.period, ours: ci.ours } : null; })(),
+    cycleNow: (() => { const ci = cycleInfo(); return ci ? { phase: (now - ci.epoch) % ci.period, period: ci.period, ours: ci.ours, auto: ci.auto } : null; })(),
     disk: diskUsage(), ffmpeg: HAS_FFMPEG, queue: queue.length + (busy ? 1 : 0)
   });
 });
@@ -499,6 +499,7 @@ app.post('/api/settings', auth, (req, res) => {
     const c = b.hdmiCycle;
     if (typeof c.on === 'boolean') db.hdmiCycle.on = c.on;
     for (const k of ['ours', 'theirs']) if (c[k] >= 1 && c[k] <= 240) db.hdmiCycle[k] = +c[k];
+    if (c.ours === 0) db.hdmiCycle.ours = 0;
   }
   save(); res.json({ ok: true, samsungLite: db.samsungLite !== false, hdmiCycle: db.hdmiCycle });
 });
@@ -603,7 +604,15 @@ const CYCLE_EPOCH = Date.UTC(2026, 0, 1);
 function cycleInfo() {
   const c = db.hdmiCycle || {};
   if (!c.on || !(db.st && db.st.refresh)) return null;
-  return { epoch: CYCLE_EPOCH, period: (c.ours + c.theirs) * 60e3, ours: c.ours * 60e3 };
+  // ours = 0 → точно колкото е кръгът от клипове (+3 с, за да не се види пак началото)
+  const ours = c.ours > 0 ? c.ours * 60e3 : Math.max(60e3, loopMs() + 3e3);
+  return { epoch: CYCLE_EPOCH, period: ours + c.theirs * 60e3, ours, auto: !(c.ours > 0) };
+}
+function loopMs() { // дължината на кръга, който въртят касите
+  const s = db.screens.find(x => x.hdmi); if (!s) return 0;
+  const src = (s.mirrorOf && db.screens.find(x => x.id === s.mirrorOf)) || s, d = today();
+  return (db.playlists[src.id] || []).filter(i => i.on && (!i.from || i.from <= d) && (!i.to || i.to >= d))
+    .reduce((a, i) => { const m = db.media.find(x => x.id === i.mediaId); return a + (!m ? 0 : m.type === 'video' ? (m.duration || 0) : i.seconds) * 1000; }, 0);
 }
 function sofiaMins() {
   const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Sofia', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');

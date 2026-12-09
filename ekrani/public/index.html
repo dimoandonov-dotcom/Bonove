@@ -492,7 +492,8 @@ function render() {
           return `<div class="card fields">
           <h2 class="sec" style="margin:0">График на касите</h2>
           <div class="tog"><div><b>Редуване с техните реклами</b><span>Важи за трите каси наведнъж</span></div><button class="sw" id="cyOn" aria-pressed="${!!c.on}" aria-label="График на касите"></button></div>
-          ${c.on ? `<div class="ntime"><label>Нашите клипове <input type="number" id="cyOurs" min="1" max="240" value="${c.ours}"> мин</label><label>Техните реклами <input type="number" id="cyTheirs" min="1" max="240" value="${c.theirs}"> мин</label></div>
+          ${c.on ? `<div class="tog"><div><b>Нашите — точно един кръг</b><span>${n && n.auto ? 'Сега ' + mmss(Math.round(n.ours / 1000)) + ' — сменя се само при нов клип' : 'Иначе — колкото минути кажеш'}</span></div><button class="sw" id="cyAuto" aria-pressed="${!(c.ours > 0)}" aria-label="Точно един кръг"></button></div>
+          <div class="ntime">${c.ours > 0 ? `<label>Нашите клипове <input type="number" id="cyOurs" min="1" max="240" value="${c.ours}"> мин</label>` : ''}<label>Техните реклами <input type="number" id="cyTheirs" min="1" max="240" value="${c.theirs}"> мин</label></div>
           <p class="files" style="margin:0">${!S.st || !S.st.connected ? '⚠️ SmartThings не е свързан' : n ? `Сега: <b style="color:var(--ink)">${ours ? 'нашите клипове' : 'техните реклами'}</b> · сменя в ${at}` : ''}</p>` : '<p class="files" style="margin:0">Изключено: касите показват само нашите клипове.</p>'}
         </div>`; })() : ''}
         <button class="btn danger" id="delScr" style="align-self:flex-start">Премахни „${esc(sc.name)}“</button>
@@ -528,6 +529,7 @@ function bind(sc, pl) {
   $$('[data-cpos]').forEach(b => b.onclick = () => patchScreen({ clockPos: b.dataset.cpos }));
   ['nFrom', 'nTo'].forEach(id => { const e = $('#' + id); if (e) e.onchange = () => { if (e.value) { patchScreen({ [id === 'nFrom' ? 'nightFrom' : 'nightTo']: e.value }); toast('Запазено'); } }; });
   const cySave = async b => { try { const j = await api('/api/settings', { method: 'POST', body: JSON.stringify({ hdmiCycle: b }) }); S.hdmiCycle = j.hdmiCycle; toast('Графикът е запазен'); } catch (e) { toast(e.message); } refresh(); };
+  if ($('#cyAuto')) $('#cyAuto').onclick = () => cySave({ ours: S.hdmiCycle && S.hdmiCycle.ours > 0 ? 0 : 11 });
   if ($('#cyOn')) $('#cyOn').onclick = () => cySave({ on: !(S.hdmiCycle && S.hdmiCycle.on) });
   ['cyOurs', 'cyTheirs'].forEach(id => { const e = $('#' + id); if (e) e.onchange = () => { const v = +e.value; if (v >= 1 && v <= 240) cySave({ [id === 'cyOurs' ? 'ours' : 'theirs']: v }); }; });
   $('#scCl').onchange = e => { patchScreen({ colorlightId: e.target.value.trim() }); toast('Запазено'); };
