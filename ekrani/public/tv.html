@@ -197,12 +197,20 @@
         if (!r) {
           if (noRoom) continue;
           try {
+            // ако клипът не се побира в паметта на браузъра (Samsung) — не го теглим успоредно
+            // с пускането, иначе двете тегления си делят Wi-Fi-то и видеото насича
+            if (navigator.storage && navigator.storage.estimate) {
+              const est = await navigator.storage.estimate();
+              const h = await fetch(u, { method: 'HEAD', cache: 'no-store' });
+              const len = +h.headers.get('content-length') || 0;
+              if (est.quota && len && est.usage + len > est.quota * 0.8) { window.__report('cache', 'няма място за ' + u + ' (' + Math.round(len / 1e6) + ' MB, свободни ' + Math.round((est.quota - est.usage) / 1e6) + ' MB) — върви от сървъра'); continue; }
+            }
             const net = await fetch(u, { cache: 'no-store' });
             if (!net.ok) continue;
             await c.put(u, net);
             r = await c.match(u);
             window.__report('cache', 'свален в паметта: ' + u);
-          } catch (e) { if (/quota/i.test(e && (e.name + e.message))) noRoom = true; window.__report('cache', 'не се свали ' + u + ': ' + (e && e.message)); continue; }
+          } catch (e) { noRoom = true; // не опитваме пак до презареждане window.__report('cache', 'не се свали ' + u + ': ' + (e && e.message)); continue; }
         }
         if (r) local[u] = URL.createObjectURL(await r.blob());
       }
