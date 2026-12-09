@@ -491,6 +491,69 @@ app.post('/api/settings', auth, (req, res) => {
   save(); res.json({ ok: true, samsungLite: db.samsungLite !== false });
 });
 
+/* ---------------- SMARTTHINGS (Samsung телевизорите) ----------------
+   Личните ключове на SmartThings важат само 24 часа. Затова сървърът има собствено
+   „приложение“ в SmartThings: собственикът разрешава веднъж, а сървърът сам си подновява
+   достъпа (refresh token) — без човешка намеса. */
+const ST_API = 'https://api.smartthings.com/v1';
+const ST_AUTH = 'https://api.smartthings.com/oauth/authorize';
+const ST_TOKEN = 'https://auth-global.api.smartthings.com/oauth/token';
+const ST_SCOPE = 'r:devices:* x:devices:*';
+const stRedirect = req => 'https://' + req.get('host') + '/st/callback';
+async function stTokenCall(params) {
+  const st = db.st;
+  const r = await fetch(ST_TOKEN, { method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + Buffer.from(st.clientId + ':' + st.clientSecret).toString('base64') },
+    body: new URLSearchParams(params).toString() });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error('SmartThings: ' + r.status + ' ' + (j.error_description || j.error || ''));
+  st.access = j.access_token; if (j.refresh_token) st.refresh = j.refresh_token;
+  st.exp = Date.now() + (j.expires_in || 86400) * 1000; st.err = null; st.refreshedAt = Date.now();
+  save(false);
+}
+async function stToken() {
+  const st = db.st;
+  if (!st || !st.refresh) throw new Error('SmartThings не е свързан');
+  if (!st.access || st.exp - Date.now() < 3600e3) await stTokenCall({ grant_type: 'refresh_token', client_id: st.clientId, refresh_token: st.refresh });
+  return st.access;
+}
+async function stCmd(deviceId, commands) {
+  const r = await fetch(ST_API + '/devices/' + encodeURIComponent(deviceId) + '/commands', { method: 'POST',
+    headers: { Authorization: 'Bearer ' + await stToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ commands }) });
+  if (!r.ok) throw new Error('SmartThings ' + r.status + ' ' + (await r.text()).slice(0, 200));
+  return true;
+}
+// подновяване на всеки 6 часа — така достъпът никога не изтича
+setInterval(() => { if (db.st && db.st.refresh) stTokenCall({ grant_type: 'refresh_token', client_id: db.st.clientId, refresh_token: db.st.refresh }).catch(e => { db.st.err = e.message; console.error(e.message); }); }, 6 * 3600e3);
+
+app.post('/api/st/app', auth, (req, res) => { // данните на приложението (само веднъж)
+  const b = req.body || {};
+  if (!b.clientId || !b.clientSecret) return res.status(400).json({ error: 'липсва clientId/clientSecret' });
+  db.st = { clientId: String(b.clientId), clientSecret: String(b.clientSecret) }; save(false);
+  res.json({ ok: true });
+});
+app.get('/api/st/login', auth, (req, res) => {
+  if (!db.st || !db.st.clientId) return res.status(400).send('Първо трябва приложение в SmartThings');
+  db.st.state = crypto.randomBytes(12).toString('hex'); save(false);
+  res.redirect(ST_AUTH + '?' + new URLSearchParams({ client_id: db.st.clientId, response_type: 'code', redirect_uri: stRedirect(req), scope: ST_SCOPE, state: db.st.state }));
+});
+app.get('/st/callback', async (req, res) => {
+  try {
+    if (!db.st || !req.query.code || req.query.state !== db.st.state) throw new Error('невалиден отговор');
+    await stTokenCall({ grant_type: 'authorization_code', client_id: db.st.clientId, code: String(req.query.code), redirect_uri: stRedirect(req) });
+    db.st.state = null; save(false);
+    res.send('<meta charset="utf-8"><body style="font:20px sans-serif;padding:40px">✅ SmartThings е свързан. Можеш да затвориш тази страница.</body>');
+  } catch (e) { res.status(400).send('<meta charset="utf-8"><body style="font:20px sans-serif;padding:40px">❌ ' + e.message + '</body>'); }
+});
+app.get('/api/st/status', auth, (req, res) => {
+  const st = db.st || {};
+  res.json({ app: !!st.clientId, connected: !!st.refresh, exp: st.exp || null, refreshedAt: st.refreshedAt || null, err: st.err || null });
+});
+app.post('/api/st/command', auth, async (req, res) => {
+  try { await stCmd(String(req.body.deviceId || ''), req.body.commands || []); res.json({ ok: true }); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 /* ---------------- ЗА ТЕЛЕВИЗОРА (без парола — само чете) ---------------- */
 function today() { // дата по българско време
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sofia', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
