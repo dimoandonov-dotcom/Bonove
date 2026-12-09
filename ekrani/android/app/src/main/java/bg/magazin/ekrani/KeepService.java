@@ -46,6 +46,7 @@ public class KeepService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        Tweaks.applySoon(this);
         Notification.Builder nb;
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationManager nm = getSystemService(NotificationManager.class);
@@ -64,6 +65,7 @@ public class KeepService extends Service {
                 if (MainActivity.screen(c) == 0) return;
                 // малко изчакване — телевизорът първо показва началния си екран
                 wakeUp(c);
+                Tweaks.applySoon(c);
             }
         };
         IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
