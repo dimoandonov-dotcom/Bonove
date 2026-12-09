@@ -65,7 +65,8 @@
 (() => {
   const ID = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop() || '1');
   const Q = new URLSearchParams(location.search);
-  const PREVIEW = Q.has('preview');           // прегледът в админа — не се брои за телевизор, без звук
+  const PREVIEW = Q.has('preview');
+  const TIZEN = /Tizen/i.test(navigator.userAgent);           // прегледът в админа — не се брои за телевизор, без звук
 
   /* Браузърът на Samsung (Tizen): цял екран се пуска само с натискане на OK и се губи при
      всяко презареждане. Затова тук страницата е само „рамка“ на цял екран, а плейърът
@@ -341,6 +342,9 @@
       img.src = localSrc(item.url);
       nextSlot.appendChild(img);
     } else {
+      // Samsung (Tizen) има един видео-декодер: старото видео трябва да го пусне, преди новото да тръгне,
+      // иначе новото засича (play() AbortError, state=0)
+      if (TIZEN) oldSlot.querySelectorAll('video').forEach(o => { o.pause(); o.removeAttribute('src'); o.load(); });
       const v = document.createElement('video');
       v.playsInline = true; v.preload = 'auto';
       v.muted = !cfg.sound || !unlocked;
