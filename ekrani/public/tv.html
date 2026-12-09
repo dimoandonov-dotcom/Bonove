@@ -410,6 +410,16 @@
   }
   // нощен режим: черен екран между две времена (по българско време), видеата спират
   const mins = (t) => { const a = String(t).split(':'); return +a[0] * 60 + +a[1]; };
+  // в приложението: телевизорът се приспива истински и сам се събужда в часа за пускане
+  function trySleep(d) {
+    if (PREVIEW || !window.EkraniApp) return;
+    const m = d.getUTCHours() * 60 + d.getUTCMinutes(), delta = (mins(night.to) - m + 1440) % 1440;
+    if (!delta) return;
+    const wakeAt = Date.now() + delta * 60000 - d.getUTCSeconds() * 1000 - d.getUTCMilliseconds();
+    const go = () => { if (!asleep) return; try { const ok = window.EkraniApp.sleepUntil(wakeAt); window.__report('night', 'приспиване=' + ok + ' събуждане ' + new Date(wakeAt).toISOString()); } catch (e) {} };
+    // ако някой е включил телевизора нощем — оставяме го 30 мин, после пак заспива
+    if (Date.now() - started < 120000) setTimeout(go, 30 * 60000); else go();
+  }
   function nightCheck(d) {
     let on = false;
     if (night) {
@@ -420,6 +430,7 @@
     if (on && !asleep) {
       asleep = true; el.hidden = false; el.textContent = PREVIEW ? 'Нощен режим до ' + night.to : '';
       clearTimeout(timer); document.querySelectorAll('video').forEach(v => { try { v.muted = true; v.pause(); } catch (e) {} });
+      trySleep(d);
     } else if (!on && asleep) {
       asleep = false; location.reload(); // сутрин — започва начисто
     }

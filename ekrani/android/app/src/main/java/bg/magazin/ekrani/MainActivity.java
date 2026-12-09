@@ -15,6 +15,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -43,6 +44,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
         if (screen(this) == 0) showChooser(); else showPlayer();
         // проверка за нова версия на приложението — сега и на всеки 6 часа
         Updater.check(this);
@@ -85,8 +87,21 @@ public class MainActivity extends Activity {
                 if (r.isForMainFrame()) retryLater();
             }
         });
+        web.addJavascriptInterface(new Bridge(), "EkraniApp");
         setContentView(web);
         web.loadUrl(url());
+    }
+
+    /** Връзка със страницата: нощен режим приспива телевизора и нагласява събуждането. */
+    private class Bridge {
+        @JavascriptInterface public boolean canSleep() { return Power.canSleep(MainActivity.this); }
+        @JavascriptInterface public boolean sleepUntil(double wakeAt) {
+            Power.scheduleWake(MainActivity.this, (long) wakeAt);
+            if (!Power.canSleep(MainActivity.this)) return false;
+            h.postDelayed(() -> Power.sleepNow(MainActivity.this), 1500);
+            return true;
+        }
+        @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
     }
 
     private String url() { return BuildConfig.BASE_URL + "/tv/" + screen(this) + "?app=1"; }
