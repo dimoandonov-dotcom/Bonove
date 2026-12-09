@@ -492,6 +492,7 @@ function render() {
           return `<div class="card fields">
           <h2 class="sec" style="margin:0">График на касите</h2>
           <div class="tog"><div><b>Редуване с техните реклами</b><span>Важи за трите каси наведнъж</span></div><button class="sw" id="cyOn" aria-pressed="${!!c.on}" aria-label="График на касите"></button></div>
+          <div class="tog"><div><b>„${esc(sc.name)}“ участва</b><span>${sc.cycleOff ? 'Само нашите клипове на тази каса' : 'Минава на ' + esc(sc.hdmi) + ' за техните реклами'}</span></div><button class="sw" data-set="cycleOff" data-inv="1" aria-pressed="${!sc.cycleOff}" aria-label="Тази каса участва"></button></div>
           ${c.on ? `<div class="tog"><div><b>Нашите — точно един кръг</b><span>${n && n.auto ? 'Сега ' + mmss(Math.round(n.ours / 1000)) + ' — сменя се само при нов клип' : 'Иначе — колкото минути кажеш'}</span></div><button class="sw" id="cyAuto" aria-pressed="${!(c.ours > 0)}" aria-label="Точно един кръг"></button></div>
           <div class="ntime">${c.ours > 0 ? `<label>Нашите клипове <input type="number" id="cyOurs" min="1" max="240" value="${c.ours}"> мин</label>` : ''}<label>Техните реклами <input type="number" id="cyTheirs" min="1" max="240" value="${c.theirs}"> мин</label></div>
           <p class="files" style="margin:0">${!S.st || !S.st.connected ? '⚠️ SmartThings не е свързан' : n ? `Сега: <b style="color:var(--ink)">${ours ? 'нашите клипове' : 'техните реклами'}</b> · сменя в ${at}` : ''}</p>` : '<p class="files" style="margin:0">Изключено: касите показват само нашите клипове.</p>'}
@@ -541,7 +542,7 @@ function bind(sc, pl) {
     showShot(sc.id);
     $('#shotNew').onclick = () => loadShot(sc.id, true);
   }
-  $$('[data-set]').forEach(b => b.onclick = () => patchScreen({ [b.dataset.set]: b.getAttribute('aria-pressed') !== 'true' }));
+  $$('[data-set]').forEach(b => b.onclick = () => { const on = b.getAttribute('aria-pressed') === 'true'; patchScreen({ [b.dataset.set]: b.dataset.inv ? on : !on }); });
   $$('[data-tr]').forEach(b => b.onclick = () => { patchScreen({ transition: b.dataset.tr }); toast('Преход: ' + trName(b.dataset.tr)); });
   const td = $('#tdur');
   if (td) {

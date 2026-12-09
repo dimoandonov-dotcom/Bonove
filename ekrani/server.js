@@ -324,6 +324,7 @@ app.patch('/api/screens/:id', auth, (req, res) => {
   if (typeof b.colorlightId === 'string' && /^\d{0,12}$/.test(b.colorlightId.trim())) s.colorlightId = b.colorlightId.trim();
   if (['tl', 'bl', 'br'].includes(b.clockPos)) s.clockPos = b.clockPos;
   if (typeof b.night === 'boolean') s.night = b.night;
+  if (typeof b.cycleOff === 'boolean') s.cycleOff = b.cycleOff;
   for (const k of ['nightFrom', 'nightTo']) if (typeof b[k] === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b[k])) s[k] = b[k];
   save(); res.json({ ok: true });
 });
@@ -631,7 +632,7 @@ async function cycleTick() {
   const wantNow = (ph < ci.ours - 5e3 || ph > ci.period - 12e3) ? 'ours' : 'theirs'; // браузърът тръгва 12 с по-рано, за да хване началото
   for (const s of db.screens) {
     if (!s.stId || !s.hdmi) continue;
-    const want = isNight(s) ? 'ours' : wantNow; // нощем — нашият черен нощен екран, не рекламите
+    const want = isNight(s) || s.cycleOff ? 'ours' : wantNow; // cycleOff — тази каса не превключва (напр. още няма техни реклами) // нощем — нашият черен нощен екран, не рекламите
     const a = applied[s.id];
     if (a && a.want === want && (a.ok || Date.now() - a.at < 60e3)) continue;
     const cmd = want === 'ours'
@@ -676,7 +677,7 @@ app.get('/api/play/:id', (req, res) => {
     canvas: req.query.canvas === '1', led: !!s.colorlightId, diag: !!s.diag,
     night: s.night ? { from: s.nightFrom || '23:00', to: s.nightTo || '07:00' } : null,
     // екрани, които показват едно и също, вървят синхронно по часа на сървъра
-    sync: !!(s.mirrorOf || db.screens.some(x => x.mirrorOf === s.id)), cycle: s.hdmi ? cycleInfo() : null, items });
+    sync: !!(s.mirrorOf || db.screens.some(x => x.mirrorOf === s.id)), cycle: s.hdmi && !s.cycleOff ? cycleInfo() : null, items });
 });
 // Дневник от плейърите — грешки и версия на браузъра (за диагностика)
 const playLogs = {};
