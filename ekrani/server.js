@@ -174,7 +174,7 @@ app.get('/api/state', auth, (req, res) => {
   const now = Date.now();
   res.json({
     ...db,
-    screens: db.screens.map(s => ({ ...s, online: !!(live[s.id] && now - live[s.id].lastSeen < 90000), lastSeen: live[s.id] && live[s.id].lastSeen, current: live[s.id] && live[s.id].current, pos: live[s.id] && live[s.id].pos, ready: live[s.id] && live[s.id].ready, bright: live[s.id] && live[s.id].bright, src: live[s.id] && live[s.id].src, drift: live[s.id] && live[s.id].drift, rate: live[s.id] && live[s.id].rate })),
+    screens: db.screens.map(s => ({ ...s, online: !!(live[s.id] && now - live[s.id].lastSeen < 90000), lastSeen: live[s.id] && live[s.id].lastSeen, current: live[s.id] && live[s.id].current, pos: live[s.id] && live[s.id].pos, ready: live[s.id] && live[s.id].ready, bright: live[s.id] && live[s.id].bright, src: live[s.id] && live[s.id].src, drift: live[s.id] && live[s.id].drift, rate: live[s.id] && live[s.id].rate, fs: live[s.id] && live[s.id].fs, vis: live[s.id] && live[s.id].vis })),
     st: { connected: !!(db.st && db.st.refresh), err: (db.st && db.st.err) || null }, // ключовете не излизат към браузъра
     cycleNow: (() => { const ci = cycleInfo(); return ci ? { phase: (now - ci.epoch) % ci.period, period: ci.period, ours: ci.ours, auto: ci.auto } : null; })(),
     disk: diskUsage(), ffmpeg: HAS_FFMPEG, queue: queue.length + (busy ? 1 : 0)
@@ -701,7 +701,7 @@ app.get('/api/screens/:id/log', auth, (req, res) => res.json(playLogs[req.params
 app.post('/api/play/:id/ping', (req, res) => {
   if (req.query.preview) return res.json({ ok: true }); // прегледът в админа не се брои за телевизор
   const b = req.body || {};
-  live[req.params.id] = { lastSeen: Date.now(), current: String(b.current || '').slice(0, 120), pos: typeof b.pos === 'number' ? Math.round(b.pos * 10) / 10 : null, bright: typeof b.bright === 'number' ? b.bright : null, src: String(b.src || '').slice(0, 80), ready: b.ready ?? null, drift: typeof b.drift === 'number' ? b.drift : null, rate: typeof b.rate === 'number' ? b.rate : null, w: b.vw || null, h: b.vh || null };
+  live[req.params.id] = { lastSeen: Date.now(), current: String(b.current || '').slice(0, 120), pos: typeof b.pos === 'number' ? Math.round(b.pos * 10) / 10 : null, bright: typeof b.bright === 'number' ? b.bright : null, src: String(b.src || '').slice(0, 80), ready: b.ready ?? null, drift: typeof b.drift === 'number' ? b.drift : null, rate: typeof b.rate === 'number' ? b.rate : null, fs: typeof b.fs === 'boolean' ? b.fs : null, vis: String(b.vis || '').slice(0, 12), w: b.vw || null, h: b.vh || null };
   res.json({ ok: true });
 });
 

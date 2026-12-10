@@ -192,7 +192,7 @@
   function ping() {
     if (PREVIEW) return;
     fetch('/api/play/' + encodeURIComponent(ID) + '/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify((() => { const v = slots[cur] && slots[cur].querySelector('video'); return { current: currentName, drift: (v && syncOn() && syncPos().k === idx) ? Math.round((v.currentTime - syncPos().off) * 100) / 100 : null, rate: v ? v.playbackRate : null, pos: v ? v.currentTime : null, ready: v ? v.readyState : null, vw: v ? v.videoWidth : null, vh: v ? v.videoHeight : null, bright: v ? frameBright(v) : null, src: v ? v.src.split('/').pop() : '' }; })()) }).catch(() => {});
+      body: JSON.stringify((() => { const v = slots[cur] && slots[cur].querySelector('video'); return { current: currentName, drift: (v && syncOn() && syncPos().k === idx) ? Math.round((v.currentTime - syncPos().off) * 100) / 100 : null, rate: v ? v.playbackRate : null, pos: v ? v.currentTime : null, ready: v ? v.readyState : null, vw: v ? v.videoWidth : null, vh: v ? v.videoHeight : null, bright: v ? frameBright(v) : null, src: v ? v.src.split('/').pop() : '', fs: (() => { try { return !!(window.top.document.fullscreenElement || document.fullscreenElement); } catch (e) { return null; } })(), vis: document.visibilityState }; })()) }).catch(() => {});
   }
 
   const RUN = []; // пуснати анимации: { el, a }
