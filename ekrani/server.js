@@ -643,6 +643,10 @@ async function cycleTick() {
       : [{ component: 'main', capability: 'samsungvd.mediaInputSource', command: 'setInputSource', arguments: [s.hdmi] }];
     const row = { at: new Date().toISOString(), screen: s.id, want, ok: false };
     try { await stCmd(s.stId, cmd); row.ok = true; } catch (e) { row.err = e.message.slice(0, 200); }
+    if (row.ok && want === 'ours') { // браузърът пита „Продължаване от това устройство?“ — избираме „Не“ (→, OK); това го пуска и на цял екран
+      const key = k => stCmd(s.stId, [{ component: 'main', capability: 'samsungvd.remoteControl', command: 'send', arguments: [k, 'PRESS_AND_RELEASED'] }]).catch(() => {});
+      setTimeout(() => key('RIGHT'), 12e3); setTimeout(() => key('OK'), 15e3);
+    }
     applied[s.id] = { want, at: Date.now(), ok: row.ok };
     cycleLog.push(row); if (cycleLog.length > 100) cycleLog.shift();
     console.log('[каси]', s.id, want, row.ok ? 'ok' : row.err);
