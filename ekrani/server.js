@@ -853,6 +853,7 @@ app.get('/api/whoami', (req, res) => {
 });
 
 app.use('/media', express.static(MEDIA_DIR, { immutable: true, maxAge: '365d' }));
+app.get('/apk', (req, res) => { res.set('Content-Type', 'application/vnd.android.package-archive'); res.set('Content-Disposition', 'attachment; filename="ekrani.apk"'); res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'public', 'ekrani.apk')); });
 app.use('/static', express.static(path.join(__dirname, 'public'), { maxAge: '7d', index: false }));
 app.get('/tv/:id', (req, res) => res.sendFile(path.join(__dirname, 'public', 'tv.html')));
 app.get('/tv', (req, res) => res.redirect('/tv/1'));
