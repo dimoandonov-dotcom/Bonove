@@ -635,7 +635,8 @@ async function cycleTick() {
     if (!s.stId || !s.hdmi) continue;
     const want = isNight(s) || s.cycleOff ? 'ours' : wantNow; // cycleOff — тази каса не превключва (напр. още няма техни реклами) // нощем — нашият черен нощен екран, не рекламите
     const a = applied[s.id];
-    if (a && a.want === want && (a.ok || Date.now() - a.at < 60e3)) continue;
+    const silent = !(live[s.id] && Date.now() - live[s.id].lastSeen < 120e3); // страницата не се обажда (напр. след спиране на тока)
+    if (a && a.want === want && (a.ok || Date.now() - a.at < 60e3) && !(want === 'ours' && silent && Date.now() - a.at > 180e3)) continue;
     const cmd = want === 'ours'
       ? [{ component: 'main', capability: 'custom.launchapp', command: 'launchApp', arguments: ['org.tizen.browser', 'Internet'] }]
       : [{ component: 'main', capability: 'samsungvd.mediaInputSource', command: 'setInputSource', arguments: [s.hdmi] }];
