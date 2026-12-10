@@ -326,6 +326,7 @@ app.patch('/api/screens/:id', auth, (req, res) => {
   if (typeof b.night === 'boolean') s.night = b.night;
   if (typeof b.cycleOff === 'boolean') s.cycleOff = b.cycleOff;
   if (typeof b.noSync === 'boolean') s.noSync = b.noSync;
+  if (typeof b.keepOff === 'boolean') s.keepOff = b.keepOff; // нарочно изключен — не го включваме
   if (typeof b.appId === 'string' && /^[\w.]{0,60}$/.test(b.appId)) s.appId = b.appId;
   for (const k of ['nightFrom', 'nightTo']) if (typeof b[k] === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b[k])) s[k] = b[k];
   save(); res.json({ ok: true });
@@ -653,6 +654,27 @@ async function cycleTick() {
   }
 }
 setInterval(() => cycleTick().catch(e => console.error('cycle', e.message)), 5000);
+// Samsung-и, изключени с дистанционното: извън нощния режим ги включваме отново (SmartThings „switch on“)
+const powerTry = {};
+async function powerTick() {
+  if (!(db.st && db.st.refresh)) return;
+  for (const s of db.screens) {
+    if (!s.stId || s.keepOff || isNight(s)) continue;
+    try {
+      const r = await fetch(ST_API + '/devices/' + s.stId + '/components/main/capabilities/switch/status', { headers: { Authorization: 'Bearer ' + await stToken() } });
+      const j = await r.json().catch(() => ({}));
+      if (j.switch && j.switch.value === 'off' && Date.now() - (powerTry[s.id] || 0) > 110e3) {
+        powerTry[s.id] = Date.now();
+        const row = { at: new Date().toISOString(), screen: s.id, want: 'power-on', ok: false };
+        try { await stCmd(s.stId, [{ component: 'main', capability: 'switch', command: 'on', arguments: [] }]); row.ok = true; } catch (e) { row.err = e.message.slice(0, 200); }
+        delete applied[s.id]; // след включване — отново браузъра/входа по графика
+        cycleLog.push(row); if (cycleLog.length > 100) cycleLog.shift();
+        console.log('[каси] включване', s.id, row.ok ? 'ok' : row.err);
+      }
+    } catch (e) { /* SmartThings не отговаря — следващия път */ }
+  }
+}
+setInterval(() => powerTick().catch(() => {}), 60e3);
 app.get('/api/cycle', auth, (req, res) => {
   const ci = cycleInfo();
   res.json({ cfg: db.hdmiCycle, active: !!ci, phase: ci ? Math.round(((Date.now() - ci.epoch) % ci.period) / 1000) : null, applied, log: cycleLog.slice(-20) });
