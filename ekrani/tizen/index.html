@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Ekrani 300</title>
+<style>html,body{margin:0;height:100%;background:#000;color:#fff;font:600 3vw system-ui,sans-serif;display:flex;align-items:center;justify-content:center;text-align:center}</style>
+</head><body><div id="m">Зарежда…</div>
+<script>
+// Приложението „Екрани 300“ за Samsung: при първо пускане питаме кой екран е (5, 6 или 7),
+// после винаги отваря нашата страница. Сървърът го пуска през SmartThings след включване/спиране на тока.
+var BASE = 'https://ekrani.up.railway.app';
+var m = document.getElementById('m');
+try { tizen.tvinputdevice.registerKeyBatch(['0','1','2','3','4','5','6','7','8','9']); } catch (e) {}
+function go(id) { m.textContent = 'Екран ' + id + ' — зарежда…'; location.replace(BASE + '/tv/' + id + '?app=1'); }
+var id = null; try { id = localStorage.getItem('ekraniScreen'); } catch (e) {}
+var retry = 0;
+function start() {
+  if (!id) { m.innerHTML = 'Кой екран е този?<br>Натисни цифрата с дистанционното: <b>5</b> Каса 2 · <b>6</b> Каса ляв · <b>7</b> Каса десен'; return; }
+  // чакаме мрежата след включване
+  var x = new XMLHttpRequest(); x.open('GET', BASE + '/api/play/' + id, true); x.timeout = 8000;
+  x.onload = function () { go(id); };
+  x.onerror = x.ontimeout = function () { m.textContent = 'Няма интернет… опит ' + (++retry); setTimeout(start, 5000); };
+  x.send();
+}
+document.addEventListener('keydown', function (e) {
+  var d = e.keyCode >= 48 && e.keyCode <= 57 ? String(e.keyCode - 48) : null;
+  if (d && d !== '0') { id = d; try { localStorage.setItem('ekraniScreen', id); } catch (er) {} start(); }
+});
+start();
+</script></body></html>

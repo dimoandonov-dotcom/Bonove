@@ -326,6 +326,7 @@ app.patch('/api/screens/:id', auth, (req, res) => {
   if (typeof b.night === 'boolean') s.night = b.night;
   if (typeof b.cycleOff === 'boolean') s.cycleOff = b.cycleOff;
   if (typeof b.noSync === 'boolean') s.noSync = b.noSync;
+  if (typeof b.appId === 'string' && /^[\w.]{0,60}$/.test(b.appId)) s.appId = b.appId;
   for (const k of ['nightFrom', 'nightTo']) if (typeof b[k] === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b[k])) s[k] = b[k];
   save(); res.json({ ok: true });
 });
@@ -638,7 +639,7 @@ async function cycleTick() {
     const silent = !(live[s.id] && Date.now() - live[s.id].lastSeen < 120e3); // страницата не се обажда (напр. след спиране на тока)
     if (a && a.want === want && (a.ok || Date.now() - a.at < 60e3) && !(want === 'ours' && silent && Date.now() - a.at > 180e3)) continue;
     const cmd = want === 'ours'
-      ? [{ component: 'main', capability: 'custom.launchapp', command: 'launchApp', arguments: ['org.tizen.browser', 'Internet'] }]
+      ? [{ component: 'main', capability: 'custom.launchapp', command: 'launchApp', arguments: s.appId ? [s.appId, 'Ekrani 300'] : ['org.tizen.browser', 'Internet'] }] // appId — нашето приложение (ekrani/tizen)
       : [{ component: 'main', capability: 'samsungvd.mediaInputSource', command: 'setInputSource', arguments: [s.hdmi] }];
     const row = { at: new Date().toISOString(), screen: s.id, want, ok: false };
     try { await stCmd(s.stId, cmd); row.ok = true; } catch (e) { row.err = e.message.slice(0, 200); }
