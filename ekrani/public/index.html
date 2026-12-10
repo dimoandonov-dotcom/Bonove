@@ -257,6 +257,12 @@ table.rep .num{text-align:right;white-space:nowrap}
 /* диалог и съобщение */
 .modal{position:fixed;inset:0;z-index:50;background:rgba(10,8,6,.55);display:grid;place-items:center;padding:16px}
 .modal[hidden]{display:none!important}
+.modal .box.slide{width:min(640px,100%);max-height:calc(100dvh - 32px);overflow:auto;display:flex;flex-direction:column;gap:10px}
+.box.slide canvas{width:100%;aspect-ratio:16/9;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.2)}
+.box.slide .fl{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:var(--muted);flex:1;min-width:140px}
+.box.slide .fl input{padding:9px 11px;border:1px solid var(--line);border-radius:10px;font:500 15px var(--f-body,inherit);color:var(--ink);background:var(--surface)}
+.box.slide .r{display:flex;gap:8px;justify-content:flex-end}
+.mkslide{width:100%;margin-top:10px}
 .modal .box{width:min(420px,100%);background:var(--surface);border-radius:18px;padding:22px;box-shadow:0 30px 80px -20px rgba(0,0,0,.5)}
 .modal h3{font:700 17px var(--f-display);margin:0 0 8px}
 .modal p{color:var(--muted);margin:0 0 14px;font-size:14px}
@@ -410,6 +416,7 @@ function render() {
       <div>
         <label class="drop" id="drop" for="fi"><div class="ic">+</div><strong>Качи видео или снимка</strong>
           <div class="hint">${picking ? 'Телефонът подготвя файла… при голямо видео това отнема до минута.' : 'Направо от телефона: MP4, MOV, JPG, PNG. Видеата се оправят сами за телевизора.'}</div></label>
+        <button class="btn mkslide" id="mkSlide">🏷 Направи слайд с цена</button>
         ${files.length ? `<div class="pick card">
           <div class="files"><b style="color:var(--ink)">${files.length} ${files.length === 1 ? 'файл' : 'файла'}</b> · ${mb(files.reduce((a, f) => a + f.size, 0))} · ${esc(files.slice(0, 3).map(f => f.name).join(', '))}${files.length > 3 ? '…' : ''}</div>
           <div><span class="flabel">На кои телевизори да се въртят</span><div class="chips">${S.screens.filter(s => !s.mirrorOf).map(s => `<button class="chip" data-up="${esc(s.id)}" aria-pressed="${upScreens.includes(s.id)}">${esc(s.name)}${S.screens.some(x => x.mirrorOf === s.id) ? ' + ' + esc(S.screens.filter(x => x.mirrorOf === s.id).map(x => x.name).join(', ')) : ''}</button>`).join('')}</div></div>
@@ -563,6 +570,103 @@ async function enablePush() {
   } catch (e) { toast('Неуспешно: ' + e.message); }
 }
 
+/* ---------- слайд с цена ---------- */
+const THEMES = { orange: ['#f07d1a', '#c85a06', '#fff', '#ffe14d', 'logo-white'], dark: ['#2b211a', '#120d0a', '#fff', '#f07d1a', 'logo-white'],
+  red: ['#d92b2b', '#8e1212', '#fff', '#ffe14d', 'logo-white'], green: ['#2f8a3e', '#1a5424', '#fff', '#ffe14d', 'logo-white'], light: ['#fffaf3', '#f1e4d3', '#2b211a', '#e0521b', 'logo'] };
+const SL = { name: '', sub: '', price: '', old: '', lv: false, theme: 'orange', img: null };
+const logos = {};
+function loadImg(src) { return new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = src; }); }
+function fitText(c, t, max, size, weight) { do { c.font = `${weight} ${size}px Rubik`; if (c.measureText(t).width <= max) break; size -= 4; } while (size > 30); return size; }
+function wrap2(c, t, max, size, weight) {
+  // до 2 реда, шрифтът се смалява докато се събере
+  for (let s = size; s >= 40; s -= 4) {
+    c.font = `${weight} ${s}px Rubik`;
+    const w = t.split(/\s+/); let lines = [''];
+    for (const x of w) { const tr = (lines[lines.length - 1] + ' ' + x).trim(); if (c.measureText(tr).width <= max || !lines[lines.length - 1]) lines[lines.length - 1] = tr; else lines.push(x); }
+    if (lines.length <= 2 && lines.every(l => c.measureText(l).width <= max)) return { s, lines };
+  }
+  return { s: 40, lines: [t] };
+}
+const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : null; };
+const fmt = n => n.toFixed(2).replace('.', ',');
+async function drawSlide(cv) {
+  const c = cv.getContext('2d'), W = 1920, H = 1080, [bg1, bg2, ink, acc, logo] = THEMES[SL.theme];
+  try { await document.fonts.load('800 100px Rubik'); await document.fonts.load('500 60px Rubik'); } catch (e) {}
+  const g = c.createRadialGradient(W * .3, H * .3, 100, W * .5, H * .5, W * .8); g.addColorStop(0, bg1); g.addColorStop(1, bg2);
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  const hasImg = !!SL.img, L = 120, TW = hasImg ? 900 : W - 240, cx = hasImg ? L : W / 2;
+  c.textAlign = hasImg ? 'left' : 'center'; c.textBaseline = 'alphabetic';
+  if (hasImg) { // снимката вдясно, изрязана да запълни
+    const x = 1080, y = 90, w = 740, h = 740, im = SL.img, r = Math.max(w / im.width, h / im.height);
+    c.save(); c.beginPath(); c.roundRect(x, y, w, h, 48); c.clip();
+    c.fillStyle = '#fff'; c.fillRect(x, y, w, h);
+    c.drawImage(im, x + (w - im.width * r) / 2, y + (h - im.height * r) / 2, im.width * r, im.height * r); c.restore();
+  }
+  const p = num(SL.price), o = num(SL.old), promo = p !== null && o !== null && o > p;
+  // всичко се подрежда отгоре надолу и се центрира вертикално
+  const nm = wrap2(c, SL.name || 'Име на продукта', TW, 130, 800);
+  const hName = nm.lines.length * nm.s * 1.1, hSub = SL.sub ? 85 : 0, hOld = promo ? 120 : 0, hPrice = p !== null ? 250 : 0, hLv = p !== null && SL.lv ? 95 : 0;
+  let y = (H - (hName + hSub + 60 + hOld + hPrice + hLv)) / 2;
+  c.fillStyle = ink; c.font = `800 ${nm.s}px Rubik`;
+  nm.lines.forEach((l, i) => c.fillText(l, cx, y + nm.s * (0.82 + i * 1.1))); y += hName;
+  if (SL.sub) { c.globalAlpha = .85; c.font = `500 ${fitText(c, SL.sub, TW, 60, 500)}px Rubik`; c.fillText(SL.sub, cx, y + 60); c.globalAlpha = 1; y += hSub; }
+  y += 60;
+  if (p !== null) {
+    const [ip, dp] = fmt(p).split(',');
+    c.font = '800 330px Rubik'; const wi = c.measureText(ip).width; c.font = '800 140px Rubik'; const wd = Math.max(c.measureText(',' + dp).width, c.measureText('€').width);
+    const x0 = hasImg ? L : (W - wi - wd - 20) / 2;
+    c.textAlign = 'left';
+    if (promo) {
+      c.fillStyle = ink; c.globalAlpha = .7; c.font = '600 90px Rubik';
+      const os = fmt(o) + ' €', ow = c.measureText(os).width;
+      c.fillText(os, x0, y + 70); c.fillRect(x0 - 6, y + 38, ow + 12, 8); c.globalAlpha = 1; y += hOld;
+    }
+    const py = y + 240; c.fillStyle = acc;
+    c.font = '800 330px Rubik'; c.fillText(ip, x0, py);
+    c.font = '800 140px Rubik'; c.fillText(',' + dp, x0 + wi + 10, py - 135); c.fillText('€', x0 + wi + 10, py);
+    y += hPrice;
+    if (SL.lv) { c.fillStyle = ink; c.globalAlpha = .8; c.font = '500 64px Rubik'; c.fillText(fmt(p * 1.95583) + ' лв.', x0, y + 80); c.globalAlpha = 1; }
+    if (promo) { // значка с отстъпката: върху снимката горе вляво или долу вляво на екрана
+      const pct = '-' + Math.round((1 - p / o) * 100) + '%', bx = hasImg ? 1000 : 70, by = hasImg ? 40 : H - 330;
+      c.fillStyle = acc; c.beginPath(); c.arc(bx + 130, by + 130, 130, 0, 7); c.fill();
+      c.fillStyle = bg2; c.textAlign = 'center'; c.font = `800 ${fitText(c, pct, 220, 110, 800)}px Rubik`; c.fillText(pct, bx + 130, by + 168); c.textAlign = 'left';
+    }
+  }
+  // лого долу вдясно
+  try { const lg = logos[logo] || (logos[logo] = await loadImg('/static/' + logo + '.png')); const lw = 240, lh = lw * lg.height / lg.width; c.drawImage(lg, W - lw - 70, H - lh - 60, lw, lh); } catch (e) {}
+}
+function openSlide() {
+  const box = document.createElement('div'); box.className = 'modal'; box.id = 'slideBox';
+  box.innerHTML = `<div class="box slide">
+    <h3>Слайд с цена</h3>
+    <canvas id="slCv" width="1920" height="1080"></canvas>
+    <label class="fl">Продукт<input id="slName" maxlength="60" placeholder="напр. Кроасан с шоколад" value="${esc(SL.name)}"></label>
+    <label class="fl">Ред отдолу (по желание)<input id="slSub" maxlength="60" placeholder="напр. 1 бр. · 90 г" value="${esc(SL.sub)}"></label>
+    <div class="row"><label class="fl">Цена €<input id="slPrice" inputmode="decimal" placeholder="2,49" value="${esc(SL.price)}"></label><label class="fl">Стара цена € (за промо)<input id="slOld" inputmode="decimal" placeholder="—" value="${esc(SL.old)}"></label></div>
+    <div class="chips">${Object.entries(THEMES).map(([k, t]) => `<button class="chip" data-th="${k}" aria-pressed="${SL.theme === k}" style="background:${t[0]};color:${t[2]}">${{ orange: 'Оранжев', dark: 'Тъмен', red: 'Червен', green: 'Зелен', light: 'Светъл' }[k]}</button>`).join('')}</div>
+    <div class="chips"><label class="btn sm" for="slImg">📷 ${SL.img ? 'Смени снимката' : 'Снимка на продукта'}</label><input id="slImg" type="file" accept="image/*" hidden>${SL.img ? '<button class="btn sm" id="slNoImg">Без снимка</button>' : ''}
+      <button class="chip" id="slLv" aria-pressed="${SL.lv}">И в лева</button></div>
+    <div class="r"><button class="btn" id="slX">Затвори</button><button class="btn pri" id="slGo">Готово — към качването</button></div></div>`;
+  document.body.appendChild(box);
+  const cv = $('#slCv'), redraw = () => drawSlide(cv);
+  const bindIn = (id, k) => { $(id).oninput = e => { SL[k] = e.target.value; redraw(); }; };
+  bindIn('#slName', 'name'); bindIn('#slSub', 'sub'); bindIn('#slPrice', 'price'); bindIn('#slOld', 'old');
+  box.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { SL.theme = b.dataset.th; box.querySelectorAll('[data-th]').forEach(x => x.setAttribute('aria-pressed', x === b)); redraw(); });
+  $('#slLv').onclick = e => { SL.lv = !SL.lv; e.target.setAttribute('aria-pressed', SL.lv); redraw(); };
+  $('#slImg').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { SL.img = await loadImg(URL.createObjectURL(f)); } catch (x) { toast('Снимката не се отвори'); } box.remove(); openSlide(); };
+  if ($('#slNoImg')) $('#slNoImg').onclick = () => { SL.img = null; box.remove(); openSlide(); };
+  $('#slX').onclick = () => box.remove();
+  $('#slGo').onclick = async () => {
+    if (!SL.name.trim() || num(SL.price) === null) return toast('Попълни продукт и цена');
+    await redraw();
+    cv.toBlob(b => {
+      const safe = SL.name.trim().slice(0, 40).replace(/[\\/:*?"<>|]/g, '');
+      box.remove(); setFiles([new File([b], 'Цена ' + safe + '.jpg', { type: 'image/jpeg' })]);
+    }, 'image/jpeg', .92);
+  };
+  redraw();
+}
+
 /* ---------- действия ---------- */
 async function savePl(pl) {
   S.playlists[cur] = pl; render();
@@ -589,6 +693,7 @@ function bind(sc, pl) {
   });
   $$('[data-rd]').forEach(b => b.onclick = () => { repDays = +b.dataset.rd; REP = null; render(); });
   if ($('#repCsv')) $('#repCsv').onclick = repCsv;
+  if ($('#mkSlide')) $('#mkSlide').onclick = openSlide;
   $('#out').onclick = async () => { await api('/api/logout', { method: 'POST' }).catch(() => {}); renderLogin(); };
   $$('[data-tab]').forEach(b => b.onclick = () => { cur = b.dataset.tab; try { localStorage.setItem('ekrani_screen', cur); } catch (e) {} render(); });
   $('#addScr').onclick = async () => { const j = await api('/api/screens', { method: 'POST' }); cur = j.id; toast('Добавен е нов телевизор'); refresh(); };
