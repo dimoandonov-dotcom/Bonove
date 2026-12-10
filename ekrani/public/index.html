@@ -458,7 +458,7 @@ function render() {
           <div class="monitor"><iframe id="pv" src="${esc(BASE)}/tv/${esc(sc.id)}?preview=1" title="Преглед на екрана" loading="lazy" style="aspect-ratio:${sc.colorlightId ? '3/2' : '16/9'}"></iframe></div>
           <div class="monitor-foot"><span>${sc.online ? `<b style="color:var(--ok)">● ${sc.colorlightId ? 'Екранът' : 'Телевизорът'} е онлайн</b>${sc.current ? ` · ▶ ${esc(sc.current)}${sc.pos != null ? ' · ' + mmss(sc.pos) : ''}` : ''}` : sc.lastSeen ? 'Офлайн от ' + new Date(sc.lastSeen).toLocaleString('bg-BG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Телевизорът още не е свързан'}</span>
             <a class="btn sm" href="${esc(BASE)}/tv/${esc(sc.id)}" target="_blank" rel="noopener">Цял екран</a></div>
-          <div class="ctl"><span class="flabel">Пулт${sc.online && sc.fs === false ? ' · <b style="color:var(--warn)">не е на цял екран</b>' : ''}${sc.keepOff ? ' · <b style="color:var(--bad)">изключен нарочно</b>' : ''}</span><div class="chips">
+          <div class="ctl"><span class="flabel">Пулт${sc.stId && sc.online && sc.fs === false ? ' · <b style="color:var(--warn)">не е на цял екран</b>' : ''}${sc.keepOff ? ' · <b style="color:var(--bad)">изключен нарочно</b>' : ''}</span><div class="chips">
             ${sc.stId ? `<button class="btn sm" data-act="ours">▶ Нашите клипове</button>${sc.hdmi ? `<button class="btn sm" data-act="theirs">Техните (${esc(sc.hdmi)})</button>` : ''}${sc.keepOff ? '<button class="btn sm pri" data-act="on">⏻ Включи</button>' : '<button class="btn sm" data-act="off">⏻ Изключи</button>'}` : ''}
             <button class="btn sm" data-act="reload">↻ Презареди</button></div></div>
           ${sc.colorlightId ? `<div class="shot">
