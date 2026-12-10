@@ -55,7 +55,7 @@ const live = {}; // screenId -> { lastSeen, current } — само в памет
 const cmds = {}; // screenId -> команда за плейъра (взима я при следващия ping)
 if (!db.plays) db.plays = {}; // ден -> екран -> mediaId -> брой излъчвания
 if (!db.pushSubs) db.pushSubs = [];
-if (!db.vapid) db.vapid = webpush.generateVAPIDKeys();
+if (!db.vapid) { db.vapid = webpush.generateVAPIDKeys(); setTimeout(() => save(false), 0); } // записваме веднага — иначе при рестарт ключът се сменя и известията спират
 webpush.setVapidDetails('https://ekrani.up.railway.app', db.vapid.publicKey, db.vapid.privateKey);
 
 let saveTimer = null;
