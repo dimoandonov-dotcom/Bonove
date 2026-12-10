@@ -474,6 +474,7 @@ function render() {
           ${sc.clock ? `<div class="seg"><button data-cpos="tl" aria-pressed="${sc.clockPos === 'tl'}">Горе вляво</button><button data-cpos="bl" aria-pressed="${(sc.clockPos || 'bl') === 'bl'}">Долу вляво</button><button data-cpos="br" aria-pressed="${sc.clockPos === 'br'}">Долу вдясно</button></div>` : ''}
           <div class="tog"><div><b>Живи снимки</b><span>Бавно приближаване на снимките</span></div><button class="sw" data-set="kenburns" aria-pressed="${sc.kenburns !== false}" aria-label="Живи снимки"></button></div>
           `}
+          ${sc.mirrorOf ? `<div class="tog"><div><b>Синхронно с другите</b><span>Изключи, ако телевизорът засича</span></div><button class="sw" data-set="noSync" data-inv="1" aria-pressed="${!sc.noSync}" aria-label="Синхронно"></button></div>` : ''}
           <div class="tog"><div><b>Нощен режим</b><span>Черен екран и спрени видеа през нощта</span></div><button class="sw" data-set="night" aria-pressed="${!!sc.night}" aria-label="Нощен режим"></button></div>
           ${sc.night ? `<div class="ntime"><label>Гаси в <input type="time" id="nFrom" value="${esc(sc.nightFrom || '23:00')}"></label><label>Пуска в <input type="time" id="nTo" value="${esc(sc.nightTo || '07:00')}"></label></div>` : ''}
         </div>

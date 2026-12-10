@@ -325,6 +325,7 @@ app.patch('/api/screens/:id', auth, (req, res) => {
   if (['tl', 'bl', 'br'].includes(b.clockPos)) s.clockPos = b.clockPos;
   if (typeof b.night === 'boolean') s.night = b.night;
   if (typeof b.cycleOff === 'boolean') s.cycleOff = b.cycleOff;
+  if (typeof b.noSync === 'boolean') s.noSync = b.noSync;
   for (const k of ['nightFrom', 'nightTo']) if (typeof b[k] === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b[k])) s[k] = b[k];
   save(); res.json({ ok: true });
 });
@@ -677,7 +678,7 @@ app.get('/api/play/:id', (req, res) => {
     canvas: req.query.canvas === '1', led: !!s.colorlightId, diag: !!s.diag,
     night: s.night ? { from: s.nightFrom || '23:00', to: s.nightTo || '07:00' } : null,
     // екрани, които показват едно и също, вървят синхронно по часа на сървъра
-    sync: !!(s.mirrorOf || db.screens.some(x => x.mirrorOf === s.id)), cycle: s.hdmi && !s.cycleOff ? cycleInfo() : null, items });
+    sync: !s.noSync && !!(s.mirrorOf || db.screens.some(x => x.mirrorOf === s.id)), cycle: s.hdmi && !s.cycleOff ? cycleInfo() : null, items });
 });
 // Дневник от плейърите — грешки и версия на браузъра (за диагностика)
 const playLogs = {};
