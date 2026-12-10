@@ -6,6 +6,8 @@
 <title>Екрани · 300</title>
 <link rel="icon" href="/static/icon.png">
 <link rel="apple-touch-icon" href="/static/icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap">
 <style>
@@ -181,6 +183,11 @@ h2.sec .cnt{font:700 12px var(--f-body);background:var(--sunk);color:var(--muted
 .btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
 .btn.pri:hover{filter:brightness(.95)}
 .btn.sm{padding:6px 11px;font-size:13px;border-radius:9px}
+.ctl{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+table.rep{width:100%;border-collapse:collapse;font-size:14px}
+table.rep th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+table.rep td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+table.rep .num{text-align:right;white-space:nowrap}
 .btn.danger{color:var(--bad)} .btn.danger:hover{border-color:var(--bad)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 
@@ -383,6 +390,7 @@ function render() {
     <div class="sp"></div>
     <div class="meter num" title="Място за файлове"><span>${mb(S.disk.used)}${S.disk.free != null ? ' от ' + mb(total) : ''}</span><div class="m"><i style="width:${usedPct}%"></i></div></div>
     ${S.queue ? `<span class="meter">Обработват се ${S.queue}</span>` : ''}
+    <button class="barbtn" id="bell" title="Известия на телефона">🔔${S.pushCount ? '' : ' Известия'}</button>
     <button class="barbtn" id="out">Изход</button>
   </div></header>
 
@@ -409,7 +417,7 @@ function render() {
           <div class="chips"><button class="btn pri" id="upGo"${uploading ? ' disabled' : ''}>Качи</button><button class="btn" id="upX"${uploading ? ' disabled' : ''}>Откажи</button></div>
         </div>` : ''}
 
-        <nav class="tabs"><button data-t="list" aria-pressed="${tab === 'list'}">Върти се на „${esc(sc.name)}“</button><button data-t="lib" aria-pressed="${tab === 'lib'}">Библиотека (${S.media.length})</button></nav>
+        <nav class="tabs"><button data-t="list" aria-pressed="${tab === 'list'}">Върти се на „${esc(sc.name)}“</button><button data-t="lib" aria-pressed="${tab === 'lib'}">Библиотека (${S.media.length})</button><button data-t="rep" aria-pressed="${tab === 'rep'}">Отчет</button></nav>
 
         ${tab === 'list' && mir ? `<div class="empty"><b>Показва същото като „${esc(mir.name)}“</b>Клиповете, датите и преходите се сменят там — важат и за двата екрана.<div style="margin-top:12px"><button class="btn pri" data-tab="${esc(mir.id)}">Отвори „${esc(mir.name)}“</button></div></div>`
         : tab === 'list' ? `
@@ -425,6 +433,7 @@ function render() {
                   ${m && m.type === 'image' ? `<label>стои <input type="number" min="3" max="600" value="${i.seconds}" data-f="seconds"> сек</label>` : ''}
                   <label>преход <select data-f="transition"><option value="">като екрана (${esc(trName(sc.transition))})</option>${TR.map(t => `<option value="${t[0]}"${i.transition === t[0] ? ' selected' : ''}>${t[1]}</option>`).join('')}</select></label></div>
                 <div class="row"><label>от <input type="date" value="${esc(i.from)}" data-f="from"></label><label>до <input type="date" value="${esc(i.to)}" data-f="to"></label></div>
+                <div class="row"><label>часове от <input type="time" value="${esc(i.hFrom || '')}" data-f="hFrom"></label><label>до <input type="time" value="${esc(i.hTo || '')}" data-f="hTo"></label>${i.hFrom || i.hTo ? '' : '<span class="files" style="font-size:12px">— цял ден</span>'}</div>
               </div>
               <div class="acts">
                 <button class="sw ok" data-a="on" aria-pressed="${i.on}" title="${i.on ? 'Спри' : 'Пусни'}" aria-label="Вкл / изкл"></button>
@@ -433,6 +442,7 @@ function render() {
                 <button class="ic del" data-a="rm" title="Махни от този телевизор" aria-label="Махни">✕</button>
               </div>
             </div>`; }).join('') : `<div class="empty"><b>Този телевизор още е празен</b>Качи видео или снимка горе, или добави от библиотеката.</div>`}</div>`
+        : tab === 'rep' ? repView()
         : `<div class="lib">${S.media.length ? S.media.slice().reverse().map(m => { const u = usedOn(m.id), here = pl.some(i => i.mediaId === m.id); return `
             <div class="lc">${thumb(m)}<div class="b">
               <span class="nm" title="${esc(m.name)}">${esc(m.name)}</span>
@@ -448,6 +458,9 @@ function render() {
           <div class="monitor"><iframe id="pv" src="${esc(BASE)}/tv/${esc(sc.id)}?preview=1" title="Преглед на екрана" loading="lazy" style="aspect-ratio:${sc.colorlightId ? '3/2' : '16/9'}"></iframe></div>
           <div class="monitor-foot"><span>${sc.online ? `<b style="color:var(--ok)">● ${sc.colorlightId ? 'Екранът' : 'Телевизорът'} е онлайн</b>${sc.current ? ` · ▶ ${esc(sc.current)}${sc.pos != null ? ' · ' + mmss(sc.pos) : ''}` : ''}` : sc.lastSeen ? 'Офлайн от ' + new Date(sc.lastSeen).toLocaleString('bg-BG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Телевизорът още не е свързан'}</span>
             <a class="btn sm" href="${esc(BASE)}/tv/${esc(sc.id)}" target="_blank" rel="noopener">Цял екран</a></div>
+          <div class="ctl"><span class="flabel">Пулт${sc.online && sc.fs === false ? ' · <b style="color:var(--warn)">не е на цял екран</b>' : ''}${sc.keepOff ? ' · <b style="color:var(--bad)">изключен нарочно</b>' : ''}</span><div class="chips">
+            ${sc.stId ? `<button class="btn sm" data-act="ours">▶ Нашите клипове</button>${sc.hdmi ? `<button class="btn sm" data-act="theirs">Техните (${esc(sc.hdmi)})</button>` : ''}${sc.keepOff ? '<button class="btn sm pri" data-act="on">⏻ Включи</button>' : '<button class="btn sm" data-act="off">⏻ Изключи</button>'}` : ''}
+            <button class="btn sm" data-act="reload">↻ Презареди</button></div></div>
           ${sc.colorlightId ? `<div class="shot">
             <div class="shot-h"><b>Снимка от самия екран</b><span id="shotT">зарежда…</span></div>
             <div class="files" style="font-size:12px">Видеата от уеб страницата не излизат на снимката (плейърът ги рисува в отделен слой) — дали видеото върви, виж реда „▶“ горе. Снимките, логото и часовникът излизат.</div>
@@ -505,6 +518,51 @@ function render() {
   bind(sc, pl);
 }
 
+/* ---------- отчет за излъчване ---------- */
+let REP = null, repDays = 7, repLoading = false;
+async function loadRep() { repLoading = true; try { REP = await api('/api/plays?days=' + repDays); } catch (e) {} repLoading = false; render(); }
+const mediaName = id => { const m = S.media.find(x => x.id === id); return m ? m.name : 'Изтрит клип'; };
+const screenName = id => { const x = S.screens.find(s => s.id === id); return x ? x.name : 'Екран ' + id; };
+function repView() {
+  if (!REP || REP.days !== repDays) { if (!repLoading) loadRep(); return '<div class="empty"><b>Зарежда отчета…</b></div>'; }
+  const tot = {}, per = {}; // mediaId -> общо; mediaId -> екран -> брой
+  for (const scr of Object.values(REP.plays)) for (const [sid, m] of Object.entries(scr)) for (const [mid, n] of Object.entries(m)) {
+    tot[mid] = (tot[mid] || 0) + n; (per[mid] = per[mid] || {})[sid] = (per[mid][sid] || 0) + n;
+  }
+  const rows = Object.entries(tot).sort((a, b) => b[1] - a[1]);
+  return `<div class="card fields">
+    <div class="seg">${[[1, 'Днес'], [7, '7 дни'], [30, '30 дни']].map(([d, t]) => `<button data-rd="${d}" aria-pressed="${repDays === d}">${t}</button>`).join('')}</div>
+    ${rows.length ? `<table class="rep"><thead><tr><th>Клип</th><th class="num">Излъчвания</th><th>По екрани</th></tr></thead><tbody>${rows.map(([id, n]) => `<tr><td>${esc(mediaName(id))}</td><td class="num"><b>${n}</b></td><td class="files">${Object.entries(per[id]).sort((a, b) => b[1] - a[1]).map(([sid, k]) => esc(screenName(sid)) + ' ' + k).join(' · ')}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="empty"><b>Още няма данни</b>Броенето започна днес — екраните пращат всяко пускане на клип.</div>'}
+    <button class="btn sm" id="repCsv" style="align-self:flex-start"${rows.length ? '' : ' disabled'}>Свали като таблица (CSV)</button>
+  </div>`;
+}
+function repCsv() {
+  const lines = [['Дата', 'Екран', 'Клип', 'Излъчвания']];
+  for (const [d, scr] of Object.entries(REP.plays).sort()) for (const [sid, m] of Object.entries(scr)) for (const [mid, n] of Object.entries(m)) lines.push([d, screenName(sid), mediaName(mid), n]);
+  const csv = String.fromCharCode(0xFEFF) + lines.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(';')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'otchet-ekrani-' + new Date().toISOString().slice(0, 10) + '.csv'; a.click();
+}
+
+/* ---------- известия на телефона ---------- */
+async function enablePush() {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      return ask('Известия', /iPhone|iPad/.test(navigator.userAgent) ? 'На iPhone: натисни „Сподели“ → „Добави към началния екран“, отвори „Екрани“ оттам и натисни 🔔 пак.' : 'Този браузър не поддържа известия. Опитай с Chrome.', { yes: 'Добре' });
+    }
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    if (await Notification.requestPermission() !== 'granted') { toast('Известията не са разрешени'); return; }
+    const { key } = await api('/api/push/key');
+    const b64 = key.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - key.length % 4) % 4);
+    const k = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k });
+    await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ sub }) });
+    await api('/api/push/test', { method: 'POST' });
+    toast('Готово — пратих пробно известие'); refresh();
+  } catch (e) { toast('Неуспешно: ' + e.message); }
+}
+
 /* ---------- действия ---------- */
 async function savePl(pl) {
   S.playlists[cur] = pl; render();
@@ -520,6 +578,17 @@ async function patchScreen(body, quiet) {
 }
 
 function bind(sc, pl) {
+  $('#bell').onclick = enablePush;
+  $$('[data-act]').forEach(b => b.onclick = async () => {
+    const a = b.dataset.act;
+    if (a === 'off' && !await ask('Да изключа ли телевизора?', 'Няма да се включва сам, докато не натиснеш „Включи“.', { yes: 'Изключи', danger: true })) return;
+    b.disabled = true;
+    try { const j = await api('/api/screens/' + encodeURIComponent(cur) + '/action', { method: 'POST', body: JSON.stringify({ action: a }) }); toast(j.msg || 'Готово'); }
+    catch (e) { toast(e.message); }
+    b.disabled = false; refresh();
+  });
+  $$('[data-rd]').forEach(b => b.onclick = () => { repDays = +b.dataset.rd; REP = null; render(); });
+  if ($('#repCsv')) $('#repCsv').onclick = repCsv;
   $('#out').onclick = async () => { await api('/api/logout', { method: 'POST' }).catch(() => {}); renderLogin(); };
   $$('[data-tab]').forEach(b => b.onclick = () => { cur = b.dataset.tab; try { localStorage.setItem('ekrani_screen', cur); } catch (e) {} render(); });
   $('#addScr').onclick = async () => { const j = await api('/api/screens', { method: 'POST' }); cur = j.id; toast('Добавен е нов телевизор'); refresh(); };

@@ -7,6 +7,7 @@
 const express = require('express');
 const multer = require('multer');
 const crypto = require('crypto');
+const webpush = require('web-push');
 const path = require('path');
 const fs = require('fs');
 const { spawn, execFileSync } = require('child_process');
@@ -51,6 +52,11 @@ for (const [id, stId, hdmi] of [['5', 'a092c8ca-3261-e74e-6d7e-ae3e6e52286c', 'H
 }
 if (!db.hdmiCycle) db.hdmiCycle = { on: true, ours: 0, theirs: 15 };
 const live = {}; // screenId -> { lastSeen, current } — само в паметта
+const cmds = {}; // screenId -> команда за плейъра (взима я при следващия ping)
+if (!db.plays) db.plays = {}; // ден -> екран -> mediaId -> брой излъчвания
+if (!db.pushSubs) db.pushSubs = [];
+if (!db.vapid) db.vapid = webpush.generateVAPIDKeys();
+webpush.setVapidDetails('https://ekrani.up.railway.app', db.vapid.publicKey, db.vapid.privateKey);
 
 let saveTimer = null;
 function save(bump = true) {
@@ -172,8 +178,9 @@ function diskUsage() {
 
 app.get('/api/state', auth, (req, res) => {
   const now = Date.now();
+  const { vapid, pushSubs, plays, ...pub } = db; // ключове и голям отчет не излизат тук
   res.json({
-    ...db,
+    ...pub, pushCount: pushSubs.length,
     screens: db.screens.map(s => ({ ...s, online: !!(live[s.id] && now - live[s.id].lastSeen < 90000), lastSeen: live[s.id] && live[s.id].lastSeen, current: live[s.id] && live[s.id].current, pos: live[s.id] && live[s.id].pos, ready: live[s.id] && live[s.id].ready, bright: live[s.id] && live[s.id].bright, src: live[s.id] && live[s.id].src, drift: live[s.id] && live[s.id].drift, rate: live[s.id] && live[s.id].rate, fs: live[s.id] && live[s.id].fs, vis: live[s.id] && live[s.id].vis })),
     st: { connected: !!(db.st && db.st.refresh), err: (db.st && db.st.err) || null }, // ключовете не излизат към браузъра
     cycleNow: (() => { const ci = cycleInfo(); return ci ? { phase: (now - ci.epoch) % ci.period, period: ci.period, ours: ci.ours, auto: ci.auto } : null; })(),
@@ -343,10 +350,11 @@ app.put('/api/playlists/:id', auth, (req, res) => {
   if (!db.playlists[req.params.id]) return res.status(404).json({ error: 'Няма такъв екран' });
   const items = Array.isArray(req.body) ? req.body : [];
   const okDate = v => typeof v === 'string' && /^(\d{4}-\d{2}-\d{2})?$/.test(v) ? v : '';
+  const okTime = v => typeof v === 'string' && /^(([01]\d|2[0-3]):[0-5]\d)?$/.test(v) ? v : '';
   db.playlists[req.params.id] = items
     .filter(i => i && db.media.some(m => m.id === i.mediaId))
     .map(i => ({ id: typeof i.id === 'string' && i.id ? i.id.slice(0, 20) : newId(), mediaId: i.mediaId,
-      seconds: Math.min(600, Math.max(3, parseInt(i.seconds, 10) || 10)), from: okDate(i.from), to: okDate(i.to), on: i.on !== false,
+      seconds: Math.min(600, Math.max(3, parseInt(i.seconds, 10) || 10)), from: okDate(i.from), to: okDate(i.to), hFrom: okTime(i.hFrom), hTo: okTime(i.hTo), on: i.on !== false,
       transition: TRANSITIONS.includes(i.transition) ? i.transition : '' }));
   save(); res.json({ ok: true });
 });
@@ -634,20 +642,17 @@ async function cycleTick() {
   const ph = (Date.now() - ci.epoch) % ci.period;
   const wantNow = (ph < ci.ours - 5e3 || ph > ci.period - 12e3) ? 'ours' : 'theirs'; // браузърът тръгва 12 с по-рано, за да хване началото
   for (const s of db.screens) {
-    if (!s.stId || !s.hdmi) continue;
+    if (!s.stId || !s.hdmi || s.keepOff) continue;
     const want = isNight(s) || s.cycleOff ? 'ours' : wantNow; // cycleOff — тази каса не превключва (напр. още няма техни реклами) // нощем — нашият черен нощен екран, не рекламите
     const a = applied[s.id];
     const silent = !(live[s.id] && Date.now() - live[s.id].lastSeen < 120e3); // страницата не се обажда (напр. след спиране на тока)
     if (a && a.want === want && (a.ok || Date.now() - a.at < 60e3) && !(want === 'ours' && silent && Date.now() - a.at > 180e3)) continue;
-    const cmd = want === 'ours'
-      ? [{ component: 'main', capability: 'custom.launchapp', command: 'launchApp', arguments: s.appId ? [s.appId, 'Ekrani 300'] : ['org.tizen.browser', 'Internet'] }] // appId — нашето приложение (ekrani/tizen)
-      : [{ component: 'main', capability: 'samsungvd.mediaInputSource', command: 'setInputSource', arguments: [s.hdmi] }];
     const row = { at: new Date().toISOString(), screen: s.id, want, ok: false };
-    try { await stCmd(s.stId, cmd); row.ok = true; } catch (e) { row.err = e.message.slice(0, 200); }
-    if (row.ok && want === 'ours') { // браузърът пита „Продължаване от това устройство?“ — избираме „Не“ (→, OK); това го пуска и на цял екран
-      const key = k => stCmd(s.stId, [{ component: 'main', capability: 'samsungvd.remoteControl', command: 'send', arguments: [k, 'PRESS_AND_RELEASED'] }]).catch(() => {});
-      setTimeout(() => key('RIGHT'), 12e3); setTimeout(() => key('OK'), 15e3);
-    }
+    try {
+      if (want === 'ours') await stOurs(s); // браузър/приложение + „Не“ на „Продължаване от това устройство?“ и цял екран
+      else await stCmd(s.stId, [{ component: 'main', capability: 'samsungvd.mediaInputSource', command: 'setInputSource', arguments: [s.hdmi] }]);
+      row.ok = true;
+    } catch (e) { row.err = e.message.slice(0, 200); }
     applied[s.id] = { want, at: Date.now(), ok: row.ok };
     cycleLog.push(row); if (cycleLog.length > 100) cycleLog.shift();
     console.log('[каси]', s.id, want, row.ok ? 'ok' : row.err);
@@ -680,6 +685,99 @@ app.get('/api/cycle', auth, (req, res) => {
   res.json({ cfg: db.hdmiCycle, active: !!ci, phase: ci ? Math.round(((Date.now() - ci.epoch) % ci.period) / 1000) : null, applied, log: cycleLog.slice(-20) });
 });
 
+/* ---------------- ПУЛТ, ИЗВЕСТИЯ, ОТЧЕТ ---------------- */
+function inHours(i) { // клип само в часовете „от–до“ (по българско време)
+  if (!i.hFrom && !i.hTo) return true;
+  const m = sofiaMins(), f = i.hFrom ? hmM(i.hFrom) : 0, t = i.hTo ? hmM(i.hTo) : 1440;
+  return f <= t ? (m >= f && m < t) : (m >= f || m < t);
+}
+const stKey = (s, k) => stCmd(s.stId, [{ component: 'main', capability: 'samsungvd.remoteControl', command: 'send', arguments: [k, 'PRESS_AND_RELEASED'] }]).catch(() => {});
+async function stOurs(s) { // пуска нашата страница: браузър (или нашето приложение), после „Не“ на прозореца и цял екран
+  await stCmd(s.stId, [{ component: 'main', capability: 'custom.launchapp', command: 'launchApp', arguments: s.appId ? [s.appId, 'Ekrani 300'] : ['org.tizen.browser', 'Internet'] }]);
+  setTimeout(() => stKey(s, 'RIGHT'), 12e3); setTimeout(() => stKey(s, 'OK'), 15e3);
+}
+app.post('/api/screens/:id/action', auth, async (req, res) => {
+  const s = db.screens.find(x => x.id === req.params.id);
+  if (!s) return res.status(404).json({ error: 'Няма такъв екран' });
+  const a = String((req.body && req.body.action) || '');
+  try {
+    if (a === 'reload') { cmds[s.id] = 'reload'; return res.json({ ok: true, msg: 'Екранът ще се презареди до 30 секунди' }); }
+    if (!s.stId) return res.status(400).json({ error: 'Този екран не се управлява през SmartThings' });
+    if (a === 'ours') { await stOurs(s); applied[s.id] = { want: 'ours', at: Date.now(), ok: true }; return res.json({ ok: true, msg: 'Пускам нашите клипове' }); }
+    if (a === 'theirs') { await stCmd(s.stId, [{ component: 'main', capability: 'samsungvd.mediaInputSource', command: 'setInputSource', arguments: [s.hdmi || 'HDMI1'] }]); applied[s.id] = { want: 'theirs', at: Date.now(), ok: true }; return res.json({ ok: true, msg: 'Превключих на ' + (s.hdmi || 'HDMI1') }); }
+    if (a === 'on') { s.keepOff = false; save(false); await stCmd(s.stId, [{ component: 'main', capability: 'switch', command: 'on', arguments: [] }]); delete applied[s.id]; return res.json({ ok: true, msg: 'Включвам телевизора' }); }
+    if (a === 'off') { s.keepOff = true; save(false); await stCmd(s.stId, [{ component: 'main', capability: 'switch', command: 'off', arguments: [] }]); return res.json({ ok: true, msg: 'Изключен — няма да се включва сам, докато не натиснеш „Включи“' }); }
+    res.status(400).json({ error: 'Непозната команда' });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// известия на телефона (Web Push) — без външни услуги
+const alertLog = [];
+async function notify(title, body, tag) {
+  alertLog.push({ at: new Date().toISOString(), title, body }); if (alertLog.length > 50) alertLog.shift();
+  console.log('[известие]', title, body);
+  const dead = [];
+  await Promise.all(db.pushSubs.map(sub => webpush.sendNotification(sub, JSON.stringify({ title, body, tag })).catch(e => { if (e.statusCode === 404 || e.statusCode === 410) dead.push(sub.endpoint); })));
+  if (dead.length) { db.pushSubs = db.pushSubs.filter(x => !dead.includes(x.endpoint)); save(false); }
+}
+app.get('/api/push/key', auth, (req, res) => res.json({ key: db.vapid.publicKey, count: db.pushSubs.length, log: alertLog.slice(-20) }));
+app.post('/api/push/subscribe', auth, (req, res) => {
+  const sub = req.body && req.body.sub;
+  if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint)) return res.status(400).json({ error: 'невалиден абонамент' });
+  db.pushSubs = db.pushSubs.filter(x => x.endpoint !== sub.endpoint).concat([{ endpoint: sub.endpoint, keys: sub.keys }]); save(false);
+  res.json({ ok: true });
+});
+app.post('/api/push/test', auth, async (req, res) => { await notify('Екрани · проба', 'Известията работят ✅', 'test'); res.json({ ok: true, count: db.pushSubs.length }); });
+
+// следене: екран без връзка повече от 5 минути (извън нощния режим) → известие; сутрешна проверка в 07:15
+const down = {};
+let summaryDay = null;
+function screenOk(s) {
+  if (live[s.id] && Date.now() - live[s.id].lastSeen < 90e3) return true;
+  const ci = cycleInfo(); // каса на техните реклами — браузърът е във фона, не е проблем
+  if (s.hdmi && !s.cycleOff && ci && (Date.now() - ci.epoch) % ci.period >= ci.ours && applied[s.id] && applied[s.id].want === 'theirs') return true;
+  return false;
+}
+setInterval(() => {
+  if (process.uptime() < 120) return; // след рестарт на сървъра изчакваме екраните да се обадят
+  const hm = (t) => new Date(t).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Sofia' });
+  for (const s of db.screens) {
+    if (isNight(s) || s.keepOff) { delete down[s.id]; continue; }
+    const ok = screenOk(s);
+    if (!ok) {
+      const d = down[s.id] = down[s.id] || { since: live[s.id] ? live[s.id].lastSeen : Date.now(), sent: false };
+      if (!d.sent && Date.now() - d.since > 5 * 60e3) { d.sent = true; notify('⚠️ ' + s.name + ' не работи', 'Няма връзка от ' + hm(d.since) + '. Провери дали е включен.', 'down-' + s.id); }
+    } else if (down[s.id]) {
+      if (down[s.id].sent) notify('✅ ' + s.name + ' работи отново', 'Възстанови се в ' + hm(Date.now()), 'down-' + s.id);
+      delete down[s.id];
+    }
+  }
+  const m = sofiaMins();
+  if (m >= 7 * 60 + 15 && m < 7 * 60 + 30 && summaryDay !== today()) {
+    summaryDay = today();
+    const bad = db.screens.filter(s => !s.keepOff && !isNight(s) && !screenOk(s));
+    notify(bad.length ? '☀️ Сутрешна проверка: ' + bad.length + ' не работят' : '☀️ Добро утро — всички ' + db.screens.length + ' екрана работят',
+      bad.length ? bad.map(s => s.name).join(', ') : 'Клиповете вървят навсякъде.', 'morning');
+  }
+}, 60e3);
+
+// отчет за излъчване: колко пъти е пуснат всеки клип по дни и екрани
+let playsDirty = false;
+setInterval(() => {
+  if (!playsDirty) return; playsDirty = false;
+  const keep = Object.keys(db.plays).sort().slice(-120); for (const k of Object.keys(db.plays)) if (!keep.includes(k)) delete db.plays[k];
+  save(false);
+}, 5 * 60e3);
+app.get('/api/plays', auth, (req, res) => {
+  const days = Math.min(120, Math.max(1, parseInt(req.query.days, 10) || 7));
+  const from = new Date(Date.now() - (days - 1) * 864e5).toISOString().slice(0, 10);
+  const out = {};
+  for (const [d, scr] of Object.entries(db.plays)) if (d >= from) out[d] = scr;
+  res.json({ days, from, plays: out });
+});
+app.get('/sw.js', (req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'public', 'sw.js')); });
+app.get('/manifest.webmanifest', (req, res) => res.json({ name: 'Екрани · 300', short_name: 'Екрани', start_url: '/', display: 'standalone', background_color: '#1E1A17', theme_color: '#1E1A17', icons: [{ src: '/static/icon.png', sizes: '512x512', type: 'image/png' }] }));
+
 /* ---------------- ЗА ТЕЛЕВИЗОРА (без парола — само чете) ---------------- */
 function today() { // дата по българско време
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sofia', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -690,14 +788,14 @@ app.get('/api/play/:id', (req, res) => {
   const d = today();
   const src = (s.mirrorOf && db.screens.find(x => x.id === s.mirrorOf)) || s; // „показва същото като“
   const items = (db.playlists[src.id] || [])
-    .filter(i => i.on && (!i.from || i.from <= d) && (!i.to || i.to >= d))
+    .filter(i => i.on && (!i.from || i.from <= d) && (!i.to || i.to >= d) && inHours(i))
     .map(i => ({ i, m: db.media.find(m => m.id === i.mediaId) }))
     .filter(x => x.m && x.m.status === 'ready' && x.m.file)
     .map(({ i, m }) => {
       let url = '/media/' + m.file;
       if (s.colorlightId && m.type === 'video') { ensureLed(m); if (m.led) url = '/media/' + m.led; }
       else if (req.query.lite === '1' && db.samsungLite !== false && m.type === 'video' && (m.size || 0) > 40e6) { ensureLite(m); if (m.lite) url = '/media/' + m.lite; }
-      return { id: i.id, type: m.type, url, seconds: i.seconds, name: m.name, transition: i.transition || '', dur: m.type === 'video' ? (m.duration || 0) : i.seconds };
+      return { id: i.id, mediaId: m.id, type: m.type, url, seconds: i.seconds, name: m.name, transition: i.transition || '', dur: m.type === 'video' ? (m.duration || 0) : i.seconds };
     });
   res.set('Cache-Control', 'no-store');
   res.json({ now: Date.now(), build: BUILD, key: crypto.createHash('md5').update(JSON.stringify([s, src, items])).digest('hex'), name: s.name, fit: src.fit, sound: src.sound,
@@ -723,8 +821,14 @@ app.get('/api/screens/:id/log', auth, (req, res) => res.json(playLogs[req.params
 app.post('/api/play/:id/ping', (req, res) => {
   if (req.query.preview) return res.json({ ok: true }); // прегледът в админа не се брои за телевизор
   const b = req.body || {};
+  if (b.plays && typeof b.plays === 'object') { // колко пъти е пуснат всеки клип от последния ping
+    const D = db.plays[today()] = db.plays[today()] || {}, S = D[req.params.id] = D[req.params.id] || {};
+    for (const [k, n] of Object.entries(b.plays)) if (/^[\w-]{1,40}$/.test(k) && n > 0 && n < 1000) S[k] = (S[k] || 0) + (n | 0);
+    playsDirty = true;
+  }
   live[req.params.id] = { lastSeen: Date.now(), current: String(b.current || '').slice(0, 120), pos: typeof b.pos === 'number' ? Math.round(b.pos * 10) / 10 : null, bright: typeof b.bright === 'number' ? b.bright : null, src: String(b.src || '').slice(0, 80), ready: b.ready ?? null, drift: typeof b.drift === 'number' ? b.drift : null, rate: typeof b.rate === 'number' ? b.rate : null, fs: typeof b.fs === 'boolean' ? b.fs : null, vis: String(b.vis || '').slice(0, 12), w: b.vw || null, h: b.vh || null };
-  res.json({ ok: true });
+  const cmd = cmds[req.params.id] || null; delete cmds[req.params.id];
+  res.json({ ok: true, cmd });
 });
 
 /* ---------------- КОЙ ТЕЛЕВИЗОР Е ТОВА (браузърът на Samsung) ----------------

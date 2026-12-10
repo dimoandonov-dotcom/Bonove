@@ -189,10 +189,14 @@
       requestAnimationFrame(loop);
     })();
   }
+  let plays = {}; // излъчвания от последния ping (за отчета)
   function ping() {
     if (PREVIEW) return;
+    const sent = plays; plays = {};
     fetch('/api/play/' + encodeURIComponent(ID) + '/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify((() => { const v = slots[cur] && slots[cur].querySelector('video'); return { current: currentName, drift: (v && syncOn() && syncPos().k === idx) ? Math.round((v.currentTime - syncPos().off) * 100) / 100 : null, rate: v ? v.playbackRate : null, pos: v ? v.currentTime : null, ready: v ? v.readyState : null, vw: v ? v.videoWidth : null, vh: v ? v.videoHeight : null, bright: v ? frameBright(v) : null, src: v ? v.src.split('/').pop() : '', fs: (() => { try { return !!(window.top.document.fullscreenElement || document.fullscreenElement); } catch (e) { return null; } })(), vis: document.visibilityState }; })()) }).catch(() => {});
+      body: JSON.stringify((() => { const v = slots[cur] && slots[cur].querySelector('video'); return { plays: sent, current: currentName, drift: (v && syncOn() && syncPos().k === idx) ? Math.round((v.currentTime - syncPos().off) * 100) / 100 : null, rate: v ? v.playbackRate : null, pos: v ? v.currentTime : null, ready: v ? v.readyState : null, vw: v ? v.videoWidth : null, vh: v ? v.videoHeight : null, bright: v ? frameBright(v) : null, src: v ? v.src.split('/').pop() : '', fs: (() => { try { return !!(window.top.document.fullscreenElement || document.fullscreenElement); } catch (e) { return null; } })(), vis: document.visibilityState }; })()) })
+      .then(r => r.json()).then(j => { if (j && j.cmd === 'reload') location.reload(); }) // команда от пулта в админа
+      .catch(() => { for (const k in sent) plays[k] = (plays[k] || 0) + sent[k]; }); // не стигна — пращаме пак следващия път
   }
 
   const RUN = []; // пуснати анимации: { el, a }
@@ -336,7 +340,9 @@
     off = off || 0;
     const nextSlot = slots[1 - cur], oldSlot = slots[cur];
     clearSlot(nextSlot);
-    currentName = item.name; ping();
+    currentName = item.name;
+    if (item.mediaId) plays[item.mediaId] = (plays[item.mediaId] || 0) + 1;
+    ping();
     let shown = false;
     const reveal = () => {
       if (shown) return; shown = true;
