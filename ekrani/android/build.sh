@@ -2,7 +2,7 @@
 # Сглобява ekrani.apk без Gradle. Нужни: Android SDK (platforms;android-35, build-tools;34.0.0) и ключ за подпис.
 set -e
 SDK=${ANDROID_HOME:-/home/user/android-sdk}; BT=$SDK/build-tools/35.0.0; JAR=$SDK/platforms/android-35/android.jar
-KS=${KEYSTORE:-$(dirname "$0")/ekrani.jks}; : "${KSPASS:?задай KSPASS — паролата е в Railway, променлива APK_KEYSTORE_PASS}"; cd "$(dirname "$0")"; rm -rf out; mkdir -p out/classes out/dex
+KS=${KEYSTORE:-$(cd "$(dirname "$0")" && pwd)/ekrani.jks}; : "${KSPASS:?задай KSPASS — паролата е в Railway, променлива APK_KEYSTORE_PASS}"; cd "$(dirname "$0")"; rm -rf out; mkdir -p out/classes out/dex
 $BT/aapt2 compile --dir res -o out/res.zip
 $BT/aapt2 link -I $JAR --manifest AndroidManifest.xml -o out/base.apk out/res.zip --auto-add-overlay
 javac -source 11 -target 11 -nowarn -cp $JAR -d out/classes $(find src -name '*.java') 2>&1 | grep -v warning || true
