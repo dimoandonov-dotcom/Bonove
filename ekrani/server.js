@@ -181,7 +181,7 @@ app.get('/api/state', auth, (req, res) => {
   const { vapid, pushSubs, plays, ...pub } = db; // ключове и голям отчет не излизат тук
   res.json({
     ...pub, pushCount: pushSubs.length,
-    screens: db.screens.map(s => ({ ...s, online: !!(live[s.id] && now - live[s.id].lastSeen < 90000), lastSeen: live[s.id] && live[s.id].lastSeen, current: live[s.id] && live[s.id].current, pos: live[s.id] && live[s.id].pos, ready: live[s.id] && live[s.id].ready, bright: live[s.id] && live[s.id].bright, src: live[s.id] && live[s.id].src, drift: live[s.id] && live[s.id].drift, rate: live[s.id] && live[s.id].rate, fs: live[s.id] && live[s.id].fs, vis: live[s.id] && live[s.id].vis })),
+    screens: db.screens.map(s => ({ ...s, online: !!(live[s.id] && now - live[s.id].lastSeen < 90000), lastSeen: live[s.id] && live[s.id].lastSeen, current: live[s.id] && live[s.id].current, pos: live[s.id] && live[s.id].pos, ready: live[s.id] && live[s.id].ready, bright: live[s.id] && live[s.id].bright, src: live[s.id] && live[s.id].src, drift: live[s.id] && live[s.id].drift, rate: live[s.id] && live[s.id].rate, fs: live[s.id] && live[s.id].fs, vis: live[s.id] && live[s.id].vis, app: live[s.id] && live[s.id].app })), apkVersion: APK_VERSION,
     st: { connected: !!(db.st && db.st.refresh), err: (db.st && db.st.err) || null }, // ключовете не излизат към браузъра
     cycleNow: (() => { const ci = cycleInfo(); return ci ? { phase: (now - ci.epoch) % ci.period, period: ci.period, ours: ci.ours, auto: ci.auto } : null; })(),
     disk: diskUsage(), ffmpeg: HAS_FFMPEG, queue: queue.length + (busy ? 1 : 0)
@@ -701,6 +701,13 @@ app.post('/api/screens/:id/action', auth, async (req, res) => {
   if (!s) return res.status(404).json({ error: 'Няма такъв екран' });
   const a = String((req.body && req.body.action) || '');
   try {
+    if (a === 'restartApp') { cmds[s.id] = 'restartApp'; return res.json({ ok: true, msg: 'Приложението ще се рестартира до 30 секунди' }); }
+    if (a === 'update') { cmds[s.id] = 'update'; return res.json({ ok: true, msg: 'До 30 сек на телевизора ще излезе „Инсталиране“ — някой трябва да натисне OK' }); }
+    if (a === 'setScreen') {
+      const to = String(req.body.to || '');
+      if (!db.screens.some(x => x.id === to)) return res.status(400).json({ error: 'Няма екран с номер ' + to });
+      cmds[s.id] = 'screen:' + to; return res.json({ ok: true, msg: 'Този телевизор минава на екран ' + to + ' до 30 секунди' });
+    }
     if (a === 'reload') { cmds[s.id] = 'reload'; return res.json({ ok: true, msg: 'Екранът ще се презареди до 30 секунди' }); }
     if (!s.stId) return res.status(400).json({ error: 'Този екран не се управлява през SmartThings' });
     if (a === 'ours') { await stOurs(s); applied[s.id] = { want: 'ours', at: Date.now(), ok: true }; return res.json({ ok: true, msg: 'Пускам нашите клипове' }); }
@@ -734,6 +741,7 @@ app.post('/api/push/test', auth, async (req, res) => { await notify('Екран�
 const down = {};
 let summaryDay = null;
 const fsTry = {};
+const APK_VERSION = 3; // версията на public/ekrani.apk (android/AndroidManifest.xml versionCode)
 function screenOk(s) {
   if (live[s.id] && Date.now() - live[s.id].lastSeen < 90e3) return true;
   const ci = cycleInfo(); // каса на техните реклами — браузърът е във фона, не е проблем
@@ -837,7 +845,7 @@ app.post('/api/play/:id/ping', (req, res) => {
     for (const [k, n] of Object.entries(b.plays)) if (/^[\w-]{1,40}$/.test(k) && n > 0 && n < 1000) S[k] = (S[k] || 0) + (n | 0);
     playsDirty = true;
   }
-  live[req.params.id] = { lastSeen: Date.now(), current: String(b.current || '').slice(0, 120), pos: typeof b.pos === 'number' ? Math.round(b.pos * 10) / 10 : null, bright: typeof b.bright === 'number' ? b.bright : null, src: String(b.src || '').slice(0, 80), ready: b.ready ?? null, drift: typeof b.drift === 'number' ? b.drift : null, rate: typeof b.rate === 'number' ? b.rate : null, fs: typeof b.fs === 'boolean' ? b.fs : null, vis: String(b.vis || '').slice(0, 12), w: b.vw || null, h: b.vh || null };
+  live[req.params.id] = { lastSeen: Date.now(), current: String(b.current || '').slice(0, 120), pos: typeof b.pos === 'number' ? Math.round(b.pos * 10) / 10 : null, bright: typeof b.bright === 'number' ? b.bright : null, src: String(b.src || '').slice(0, 80), ready: b.ready ?? null, drift: typeof b.drift === 'number' ? b.drift : null, rate: typeof b.rate === 'number' ? b.rate : null, fs: typeof b.fs === 'boolean' ? b.fs : null, vis: String(b.vis || '').slice(0, 12), app: b.app && typeof b.app === 'object' ? { v: +b.app.v || 0, overlay: !!b.app.overlay, install: !!b.app.install, android: +b.app.android || 0 } : null, w: b.vw || null, h: b.vh || null };
   const cmd = cmds[req.params.id] || null; delete cmds[req.params.id];
   res.json({ ok: true, cmd });
 });

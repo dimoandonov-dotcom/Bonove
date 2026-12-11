@@ -467,7 +467,9 @@ function render() {
             <a class="btn sm" href="${esc(BASE)}/tv/${esc(sc.id)}" target="_blank" rel="noopener">Цял екран</a></div>
           <div class="ctl"><span class="flabel">Пулт${sc.stId && sc.online && sc.fs === false ? ' · <b style="color:var(--warn)">не е на цял екран</b>' : ''}${sc.keepOff ? ' · <b style="color:var(--bad)">изключен нарочно</b>' : ''}</span><div class="chips">
             ${sc.stId ? `<button class="btn sm" data-act="ours">▶ Нашите клипове</button>${sc.hdmi ? `<button class="btn sm" data-act="theirs">Техните (${esc(sc.hdmi)})</button>` : ''}${sc.keepOff ? '<button class="btn sm pri" data-act="on">⏻ Включи</button>' : '<button class="btn sm" data-act="off">⏻ Изключи</button>'}` : ''}
-            ${sc.stId && sc.online && sc.fs === false ? '<button class="btn sm pri" data-act="fs">⛶ На цял екран</button>' : ''}<button class="btn sm" data-act="reload">↻ Презареди</button></div></div>
+            ${sc.stId && sc.online && sc.fs === false ? '<button class="btn sm pri" data-act="fs">⛶ На цял екран</button>' : ''}<button class="btn sm" data-act="reload">↻ Презареди</button>
+            ${sc.app ? `<button class="btn sm" data-act="restartApp">⟳ Рестарт на приложението</button><button class="btn sm" data-act="setScreen">№ Смени номера</button>${sc.app.v < S.apkVersion ? '<button class="btn sm pri" data-act="update">⬆ Обнови приложението</button>' : ''}` : ''}</div>
+            ${sc.app ? `<span class="files" style="font-size:12px">Приложение „Екрани 300“ v${sc.app.v}${sc.app.v < S.apkVersion ? ' (има по-нова — v' + S.apkVersion + ')' : ''} · ${sc.app.overlay ? 'пуска се само след тока ✓' : '<b style="color:var(--bad)">няма разрешение „Показване върху други приложения“ — няма да тръгне само след тока</b>'}</span>` : ''}</div>
           ${sc.colorlightId ? `<div class="shot">
             <div class="shot-h"><b>Снимка от самия екран</b><span id="shotT">зарежда…</span></div>
             <div class="files" style="font-size:12px">Видеата от уеб страницата не излизат на снимката (плейърът ги рисува в отделен слой) — дали видеото върви, виж реда „▶“ горе. Снимките, логото и часовникът излизат.</div>
@@ -685,9 +687,12 @@ function bind(sc, pl) {
   $('#bell').onclick = enablePush;
   $$('[data-act]').forEach(b => b.onclick = async () => {
     const a = b.dataset.act;
+    let body = { action: a };
+    if (a === 'setScreen') { const to = await ask('На кой екран да мине този телевизор?', 'Напиши номера му от админа (напр. 2).', { input: '', yes: 'Смени' }); if (!to) return; body.to = String(to).trim(); }
+    if (a === 'update' && !await ask('Обновяване на приложението', 'На телевизора ще излезе „Инсталиране“ — някой в магазина трябва да натисне OK с дистанционното. Първия път Android може да поиска и разрешение „Инсталиране на неизвестни приложения“ за Екрани 300.', { yes: 'Пусни' })) return;
     if (a === 'off' && !await ask('Да изключа ли телевизора?', 'Няма да се включва сам, докато не натиснеш „Включи“.', { yes: 'Изключи', danger: true })) return;
     b.disabled = true;
-    try { const j = await api('/api/screens/' + encodeURIComponent(cur) + '/action', { method: 'POST', body: JSON.stringify({ action: a }) }); toast(j.msg || 'Готово'); }
+    try { const j = await api('/api/screens/' + encodeURIComponent(cur) + '/action', { method: 'POST', body: JSON.stringify(body) }); toast(j.msg || 'Готово'); }
     catch (e) { toast(e.message); }
     b.disabled = false; refresh();
   });

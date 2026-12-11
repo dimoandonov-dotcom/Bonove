@@ -17,6 +17,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -41,6 +42,32 @@ public class MainActivity extends Activity {
   private SharedPreferences prefs;
   private int backPresses = 0;
   private long backFirst = 0;
+  private volatile String pageUrl = "";
+  static final int VERSION = 3;
+
+  /** Команди от страницата (тоест от админа) — само за нашия адрес. */
+  public class Bridge {
+    private boolean ours() { return pageUrl.startsWith("https://ekrani.up.railway.app/"); }
+    @JavascriptInterface public String info() {
+      boolean ov = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this);
+      boolean inst = Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls();
+      return "{\"v\":" + VERSION + ",\"overlay\":" + ov + ",\"install\":" + inst + ",\"android\":" + Build.VERSION.SDK_INT + "}";
+    }
+    @JavascriptInterface public void restart() { if (ours()) h.post(() -> { if (web != null) web.clearCache(true); showPlayer(); }); }
+    @JavascriptInterface public void setScreen(String n) {
+      if (!ours() || n == null || !n.matches("[0-9A-Za-z_-]{1,20}")) return;
+      prefs.edit().putString("screen", n).apply(); h.post(MainActivity.this::load);
+    }
+    @JavascriptInterface public void update(String url) {
+      if (!ours() || url == null || !url.startsWith("https://ekrani.up.railway.app/")) return;
+      if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+        // първия път Android пита дали „Екрани 300“ може да инсталира — отваряме това меню
+        h.post(() -> { try { startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); } catch (Exception e) {} });
+        return;
+      }
+      Updater.run(MainActivity.this, url);
+    }
+  }
 
   static void launch(Context c) {
     Intent i = new Intent(c, MainActivity.class);
@@ -129,7 +156,9 @@ public class MainActivity extends Activity {
     web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
     web.setFocusable(false);
     web.setWebChromeClient(new WebChromeClient());
+    web.addJavascriptInterface(new Bridge(), "EkraniApp");
     web.setWebViewClient(new WebViewClient() {
+      @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap f) { pageUrl = url == null ? "" : url; }
       @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
         if (r.isForMainFrame()) retry();
       }
