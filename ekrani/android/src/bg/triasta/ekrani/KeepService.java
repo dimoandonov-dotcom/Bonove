@@ -49,10 +49,15 @@ public class KeepService extends Service {
     if (Build.VERSION.SDK_INT >= 26) {
       NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
       nm.createNotificationChannel(new NotificationChannel("keep", "Екрани 300", NotificationManager.IMPORTANCE_MIN));
-      startForeground(1, new Notification.Builder(this, "keep").setContentTitle("Екрани 300")
-          .setSmallIcon(android.R.drawable.ic_media_play).build());
+      Notification n = new Notification.Builder(this, "keep").setContentTitle("Екрани 300")
+          .setSmallIcon(android.R.drawable.ic_media_play).build();
+      try {
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        else startForeground(1, n);
+      } catch (Exception e) { /* без пазача приложението пак работи */ }
     }
-    registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
+    if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON), Context.RECEIVER_EXPORTED);
+    else registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
     h.postDelayed(tick, 30000);
   }
 
