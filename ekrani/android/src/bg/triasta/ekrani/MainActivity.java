@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
   private int backPresses = 0;
   private long backFirst = 0;
   private volatile String pageUrl = "";
-  static final int VERSION = 3;
+  static final int VERSION = 4;
 
   /** Команди от страницата (тоест от админа) — само за нашия адрес. */
   public class Bridge {
@@ -152,7 +152,7 @@ public class MainActivity extends Activity {
     ws.setLoadWithOverviewMode(true);
     ws.setUseWideViewPort(true);
     ws.setCacheMode(WebSettings.LOAD_DEFAULT);
-    ws.setUserAgentString(ws.getUserAgentString() + " Ekrani300App/1");
+    ws.setUserAgentString(ws.getUserAgentString() + " Ekrani300App/" + VERSION);
     web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
     web.setFocusable(false);
     web.setWebChromeClient(new WebChromeClient());

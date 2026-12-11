@@ -741,7 +741,7 @@ app.post('/api/push/test', auth, async (req, res) => { await notify('Екран�
 const down = {};
 let summaryDay = null;
 const fsTry = {};
-const APK_VERSION = 3; // версията на public/ekrani.apk (android/AndroidManifest.xml versionCode)
+const APK_VERSION = 4; // версията на public/ekrani.apk (android/AndroidManifest.xml versionCode)
 function screenOk(s) {
   if (live[s.id] && Date.now() - live[s.id].lastSeen < 90e3) return true;
   const ci = cycleInfo(); // каса на техните реклами — браузърът е във фона, не е проблем
