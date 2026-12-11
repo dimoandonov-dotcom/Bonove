@@ -467,7 +467,7 @@ function render() {
             <a class="btn sm" href="${esc(BASE)}/tv/${esc(sc.id)}" target="_blank" rel="noopener">Цял екран</a></div>
           <div class="ctl"><span class="flabel">Пулт${sc.stId && sc.online && sc.fs === false ? ' · <b style="color:var(--warn)">не е на цял екран</b>' : ''}${sc.keepOff ? ' · <b style="color:var(--bad)">изключен нарочно</b>' : ''}</span><div class="chips">
             ${sc.stId ? `<button class="btn sm" data-act="ours">▶ Нашите клипове</button>${sc.hdmi ? `<button class="btn sm" data-act="theirs">Техните (${esc(sc.hdmi)})</button>` : ''}${sc.keepOff ? '<button class="btn sm pri" data-act="on">⏻ Включи</button>' : '<button class="btn sm" data-act="off">⏻ Изключи</button>'}` : ''}
-            <button class="btn sm" data-act="reload">↻ Презареди</button></div></div>
+            ${sc.stId && sc.online && sc.fs === false ? '<button class="btn sm pri" data-act="fs">⛶ На цял екран</button>' : ''}<button class="btn sm" data-act="reload">↻ Презареди</button></div></div>
           ${sc.colorlightId ? `<div class="shot">
             <div class="shot-h"><b>Снимка от самия екран</b><span id="shotT">зарежда…</span></div>
             <div class="files" style="font-size:12px">Видеата от уеб страницата не излизат на снимката (плейърът ги рисува в отделен слой) — дали видеото върви, виж реда „▶“ горе. Снимките, логото и часовникът излизат.</div>

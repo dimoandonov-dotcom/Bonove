@@ -705,6 +705,7 @@ app.post('/api/screens/:id/action', auth, async (req, res) => {
     if (!s.stId) return res.status(400).json({ error: 'Този екран не се управлява през SmartThings' });
     if (a === 'ours') { await stOurs(s); applied[s.id] = { want: 'ours', at: Date.now(), ok: true }; return res.json({ ok: true, msg: 'Пускам нашите клипове' }); }
     if (a === 'theirs') { await stCmd(s.stId, [{ component: 'main', capability: 'samsungvd.mediaInputSource', command: 'setInputSource', arguments: [s.hdmi || 'HDMI1'] }]); applied[s.id] = { want: 'theirs', at: Date.now(), ok: true }; return res.json({ ok: true, msg: 'Превключих на ' + (s.hdmi || 'HDMI1') }); }
+    if (a === 'fs') { await stKey(s, 'OK'); return res.json({ ok: true, msg: 'Натиснах OK — до 10 сек трябва да мине на цял екран' }); }
     if (a === 'on') { s.keepOff = false; save(false); await stCmd(s.stId, [{ component: 'main', capability: 'switch', command: 'on', arguments: [] }]); delete applied[s.id]; return res.json({ ok: true, msg: 'Включвам телевизора' }); }
     if (a === 'off') { s.keepOff = true; save(false); await stCmd(s.stId, [{ component: 'main', capability: 'switch', command: 'off', arguments: [] }]); return res.json({ ok: true, msg: 'Изключен — няма да се включва сам, докато не натиснеш „Включи“' }); }
     res.status(400).json({ error: 'Непозната команда' });
@@ -732,6 +733,7 @@ app.post('/api/push/test', auth, async (req, res) => { await notify('Екран�
 // следене: екран без връзка повече от 5 минути (извън нощния режим) → известие; сутрешна проверка в 07:15
 const down = {};
 let summaryDay = null;
+const fsTry = {};
 function screenOk(s) {
   if (live[s.id] && Date.now() - live[s.id].lastSeen < 90e3) return true;
   const ci = cycleInfo(); // каса на техните реклами — браузърът е във фона, не е проблем
@@ -751,6 +753,15 @@ setInterval(() => {
       if (down[s.id].sent) notify('✅ ' + s.name + ' работи отново', 'Възстанови се в ' + hm(Date.now()), 'down-' + s.id);
       delete down[s.id];
     }
+  }
+  // Самсунг на нашите клипове, но не на цял екран (лента на браузъра отгоре) — натискаме OK, страницата сама влиза на цял екран
+  for (const s of db.screens) {
+    const L = live[s.id];
+    if (!s.stId || s.keepOff || isNight(s) || !L || Date.now() - L.lastSeen > 60e3 || L.fs !== false || L.vis !== 'visible') continue;
+    if (applied[s.id] && applied[s.id].want === 'theirs') continue;
+    if (Date.now() - (fsTry[s.id] || 0) < 120e3) continue;
+    fsTry[s.id] = Date.now(); stKey(s, 'OK');
+    cycleLog.push({ at: new Date().toISOString(), id: s.id, want: 'fullscreen-ok' }); if (cycleLog.length > 200) cycleLog.shift();
   }
   const m = sofiaMins();
   if (m >= 7 * 60 + 15 && m < 7 * 60 + 30 && summaryDay !== today()) {
